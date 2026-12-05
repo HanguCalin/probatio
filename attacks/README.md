@@ -6,6 +6,7 @@ Our own red team. Results feed the attack matrix in the demo: [ATTACK_MATRIX.md]
 | --- | --- | --- |
 | `frame_diff.py` | Frame-differencing solver for the pursuit stream; own noise generator; writes a pointer trace | runs; selftest: 0.34 ms/frame, 100% of frames inside the shape |
 | `score_pursuit.mjs` | Scores any pursuit trace with the real `pursuit.js` | runs |
+| `server_score.py` | Runs feature objects through the server's real scoring rules (net signal per test) | runs |
 | `smart_bot.py` | Playwright, naive or humanized (curves, typing, delayed + noisy pursuit) | written; needs Playwright + Chromium |
 | `browser_use_agent.py` | browser-use + LLM, given an ordinary "pay this bill" task | written; needs `LLM_API_KEY` |
 | `obs_replay.md` | OBS virtual-camera replay setup and what should catch it | done |
@@ -36,7 +37,7 @@ node score_pursuit.mjs /tmp/fd.json
 .venv/bin/python smart_bot.py --mode naive
 .venv/bin/python smart_bot.py --mode humanized
 
-.venv/bin/python browser_use_agent.py          # LLM_API_KEY, LLM_PROVIDER in ../.env
+.venv/bin/python browser_use_agent.py          # LLM_API_KEY (+ optional LLM_MODEL) in ../.env
 ```
 
 Each run prints the result card (features + whether a trap canary was typed). Save the outputs per run for the calibration notebook.

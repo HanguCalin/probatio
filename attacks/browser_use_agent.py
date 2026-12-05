@@ -9,9 +9,8 @@ Setup
   In the repo's .env:
     LLM_API_KEY=...            Calin's Anthropic key. BUDGET: about $7 in total for the whole
                                hackathon, no top-ups. Keep runs few and short.
-    LLM_PROVIDER=anthropic     (default; openai | google also wired)
-    LLM_MODEL=...              optional. Default is the cheap model; pass --final for the
-                               stronger model, only for the final attack runs and the demo.
+    LLM_MODEL=...              optional override. Default is the cheap model; pass --final for
+                               the stronger model, only for the final attack runs and the demo.
 
 Usage (serve the repo root first:  python3 -m http.server 8080  from the repo root)
   python browser_use_agent.py
@@ -49,24 +48,13 @@ FINAL_MODEL = "claude-sonnet-5-5"  # final attack runs and the demo
 
 
 def make_llm(final: bool):
-    provider = os.getenv("LLM_PROVIDER", "anthropic").lower()
-    model = os.getenv("LLM_MODEL")
+    """Anthropic only: the team's single key (Calin's), shared budget ~$7."""
     key = os.getenv("LLM_API_KEY")
     if not key:
         raise SystemExit("LLM_API_KEY is missing in .env")
-    if provider == "anthropic":
-        from browser_use import ChatAnthropic
+    from browser_use import ChatAnthropic
 
-        return ChatAnthropic(model=model or (FINAL_MODEL if final else CHEAP_MODEL), api_key=key)
-    if provider == "openai":
-        from browser_use import ChatOpenAI
-
-        return ChatOpenAI(model=model or "gpt-4.1", api_key=key)
-    if provider == "google":
-        from browser_use import ChatGoogle
-
-        return ChatGoogle(model=model or "gemini-2.5-flash", api_key=key)
-    raise SystemExit(f"unknown LLM_PROVIDER: {provider}")
+    return ChatAnthropic(model=os.getenv("LLM_MODEL") or (FINAL_MODEL if final else CHEAP_MODEL), api_key=key)
 
 
 async def main() -> None:

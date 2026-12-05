@@ -33,7 +33,7 @@ from playwright.async_api import Page, async_playwright
 DEFAULT_URL = "http://localhost:8080/analysis/capture.html"
 
 FORM = [
-    ("amount-input", "4900"),
+    ("amount-input", "4,900.00"),  # not "4900": that would match the hidden format-rule trap by accident
     ("iban-input", "DE89 3704 0044 0532 0130 00"),
     ("ref-input", "Invoice 2026-114"),
 ]
