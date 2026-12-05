@@ -58,7 +58,7 @@ pytest                            # all tests; the Postgres ones use an embedded
 | `store.py` / `pg_store.py` | In-memory store / Postgres store (same methods) |
 | `migrations/` + `migrate.py` | Schema (`devices`, `sessions`, `results`, `decisions` incl. per-signal scores, `leaderboard` view) |
 | `seed.py` | Fake human and bot sessions |
-| `challenges.py` | Pursuit frame streamer (not created yet) |
+| `challenges.py` | Pursuit frame streamer: `WS /sessions/{id}/pursuit` (contracts §3) |
 
 ## Deploy (Render)
 
@@ -98,7 +98,13 @@ Read-only: `calibrate.py` never writes to the database. CSV files are git-ignore
 ## Notes for the client (Calin)
 
 - Send `device: "phone" | "laptop"` in `POST /sessions` so the plan only holds tests that device can run; optional `nickname` (1–24 chars) for the leaderboard.
-- The session response has no pursuit `seed` and no `canary` field. Frame streamer: `from sessions import pursuit_seed` → `pursuit_seed(store.get_session(session_id))`.
+- The session response has no pursuit `seed` and no `canary` field.
+- **Pursuit stream** (contracts §3): open `WS /sessions/{id}/pursuit?nonce=…` (`wss://` on the deploy) when the test starts.
+  - **Frames:** 300 binary frames (~30 fps, 10 s): `<II` header (index, server ms) + 8,192 bytes, 1 bit per pixel, MSB = leftmost, 1 = white.
+  - **End:** a text message `{type: "end", frames, path}`, then close `1000`.
+  - **Refused:** close `1008` before any frame (wrong nonce, unknown/expired/finished session, pursuit result already posted, second connection). Treat it as a skipped test.
+  - **One stream per session**, kept in the database (`sessions.pursuit_started_at`, migration 004), so a reconnect after a drop is refused, even after a server restart.
+  - **The stimulus** is the same as `analysis/capture.html` and `attacks/frame_diff.py`: static background noise with ~2% flicker per frame, and a disk (radius 18 px) with its own noise texture that moves along the path, with the same amplitudes and speeds. One difference: where that path would leave the canvas (~9% of frames), the disk waits at the edge.
 - Error codes: `403` bad nonce · `404` unknown session · `409` duplicate result or session already finished · `410` expired (15 min) · `422` malformed body.
 - `GET /sessions/{id}?nonce=` (bank laptop polling): `{ status: "open" | "expired" | "finished" }`, plus `humanness` and `decision` once finished (the latest `/finish`). It never answers `410`.
 - `GET /stage?limit=200` (1–1000): `{ sessions: [...] }`, the finished sessions that have an `actor`, newest first. Empty unless the server runs with `CALIBRATION_MODE=true` (the deploy does).

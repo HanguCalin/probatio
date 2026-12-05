@@ -24,6 +24,7 @@ def _record(row: dict[str, Any], results: dict[str, Any], d: dict[str, Any] | No
         passkey_challenge=bytes(row["passkey_challenge"]) if row["passkey_challenge"] else None,
         passkey_challenge_kind=row["passkey_challenge_kind"], created_at=row["created_at"],
         finished_at=row["finished_at"], decision=dict(d) if d else None,
+        pursuit_started_at=row["pursuit_started_at"],
     )
 
 
@@ -113,6 +114,16 @@ class PgStore:
                 (session_id, decision["humanness"], decision["decision"], Jsonb(decision["families"]),
                  Jsonb(decision["reasons"]), Jsonb(decision.get("signals", [])), decision.get("weights")),
             )
+
+    def claim_pursuit(self, session_id: str) -> bool:
+        """Start the session's one pursuit stream: one atomic UPDATE, so two connections can't both win."""
+        with self.pool.connection() as conn:
+            row = conn.execute(
+                """UPDATE sessions SET pursuit_started_at = now()
+                   WHERE id = %s AND pursuit_started_at IS NULL AND finished_at IS NULL
+                     AND NOT EXISTS (SELECT 1 FROM results WHERE session_id = %s AND test = 'pursuit')
+                   RETURNING id""", (session_id, session_id)).fetchone()
+        return row is not None
 
     def set_challenge(self, session_id: str, challenge: bytes | None, kind: str | None) -> None:
         with self.pool.connection() as conn:

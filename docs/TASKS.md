@@ -73,8 +73,8 @@ Everyone works in parallel. The only shared dependency is `contracts/`, drafted 
 - [ ] **Passkeys** (py_webauthn): register/auth options + verify; unit tests now, real test later with Chrome's virtual authenticator
 - [ ] Returning-device rule: known passkey device with good history → fewer tests in the plan
 - [ ] After H16: apply calibrated weights from Tudor
-- [ ] **Pursuit frame streamer** (`server/challenges.py`, moved from Calin): `WS /sessions/{id}/pursuit`, 1-bit 256×256, ~30 fps, path from the session's random seed; spec in `contracts/` §3. Starts once Matei and Tudor approve §3
-- [ ] **Deploy** on Render (`render.yaml`): migrations in the build, `/health` also wakes the server and Neon; values set in the Render dashboard
+- [x] **Pursuit frame streamer** (`server/challenges.py`, moved from Calin, DECISIONS #23): `WS /sessions/{id}/pursuit`, 1-bit 256×256, ~30 fps, path from the session's random seed; spec in `contracts/` §3 (DECISIONS #24)
+- [x] **Deploy** on Render (`render.yaml`): migrations in the build, `/health` also wakes the server and Neon; values set in the Render dashboard
 
 **Done when:** every endpoint in `contracts/` works in `/docs`, tests pass, and the scoring tests pass with Tudor's example JSON.
 

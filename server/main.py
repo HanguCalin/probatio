@@ -12,6 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
+import challenges
 import passkeys
 from config import Settings, get_settings
 from models import (
@@ -59,6 +60,7 @@ def create_app(cfg: Settings | None = None, store: Store | None = None) -> FastA
     app.add_middleware(CORSMiddleware, allow_origins=cfg.cors_origin_list, allow_credentials=True,
                        allow_methods=["*"], allow_headers=["*"])
     app.include_router(passkeys.router)
+    app.include_router(challenges.router)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
