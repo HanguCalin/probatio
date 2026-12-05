@@ -19,7 +19,7 @@ pytestmark = pytest.mark.pg
 def pg_url(tmp_path_factory):
     srv = pgserver.get_server(str(tmp_path_factory.mktemp("pg")), cleanup_mode="stop")
     url = srv.get_uri()
-    assert migrate(url) == ["001_init.sql", "002_passkey_signed_in.sql"]
+    assert migrate(url) == ["001_init.sql", "002_passkey_signed_in.sql", "003_decision_signals.sql"]
     assert migrate(url) == []          # second run is a no-op
     yield url
     srv.cleanup()
@@ -91,3 +91,30 @@ def test_same_session_sign_in_on_postgres(pg_client):
     assert ceremony(pg_client, s, "register", auth).status_code == 200
     assert ceremony(pg_client, s, "auth", auth).status_code == 200
     assert play(pg_client, s, HUMAN, HUMAN_PASSIVE)["decision"] == "step_up"
+
+
+def test_finished_sessions_and_stored_signals_on_postgres(pg_client):
+    import calibrate
+    from scoring import WEIGHTS
+    store = pg_client.app.state.store
+    s = new_session(pg_client, actor="human")
+    play(pg_client, s, HUMAN, HUMAN_PASSIVE)
+    open_one = new_session(pg_client)
+    done = store.finished_sessions()
+    assert s["session_id"] in {r.id for r in done} and open_one["session_id"] not in {r.id for r in done}
+    rec = next(r for r in done if r.id == s["session_id"])
+    assert rec.results["pursuit"] == HUMAN["pursuit"] and rec.decision["weights"] == WEIGHTS.id
+    assert {sig["source"] for sig in rec.decision["signals"]} >= {"pursuit", "mouse_event_rate"}
+    assert [r.id for r in store.finished_sessions(1)] == [done[-1].id]
+    rows = calibrate.rescore(done, WEIGHTS)
+    assert all(r["decision"] == r["stored_decision"] for r in rows)
+
+
+def test_calibrate_cli_on_postgres(pg_client, pg_url, tmp_path, capsys):
+    import calibrate
+    play(pg_client, new_session(pg_client, actor="smart_bot"), BOT, BOT_PASSIVE)
+    assert calibrate.main(["report", "--db", pg_url]) == 0
+    assert "0 decisions differ" in capsys.readouterr().out
+    out = tmp_path / "s.csv"
+    assert calibrate.main(["export", str(out), "--db", pg_url, "--limit", "2"]) == 0
+    assert len(out.read_text(encoding="utf-8").splitlines()) == 3

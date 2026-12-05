@@ -51,12 +51,34 @@ pytest                            # all tests; the Postgres ones use an embedded
 | `models.py` | Pydantic models of the contract |
 | `plans.py` | Random test plans: pursuit seed, colour schedule (photosafe), hand commands, mirror angle |
 | `traps.py` | Trap draw from `contracts/traps.json` (fallback pool until Tudor adds it), canaries, trip detection |
-| `scoring.py` | Scoring engine. **Calibration edits only `RULES`, `PASSIVE_RULES` and the tier constants** |
+| `scoring.py` | Scoring engine (rules, families, caps, decision tiers). Reason texts live here |
+| `scoring_weights.json` | **Every scoring number.** Calibration edits only this file; checked at startup |
+| `calibrate.py` | Re-score finished sessions with a weights file: report or CSV export (see below) |
 | `passkeys.py` | WebAuthn register/sign-in (py_webauthn), bound to a session |
 | `store.py` / `pg_store.py` | In-memory store / Postgres store (same methods) |
-| `migrations/` + `migrate.py` | Schema (`devices`, `sessions`, `results`, `decisions`, `leaderboard` view) |
+| `migrations/` + `migrate.py` | Schema (`devices`, `sessions`, `results`, `decisions` incl. per-signal scores, `leaderboard` view) |
 | `seed.py` | Fake human and bot sessions |
 | `challenges.py` | Pursuit frame streamer, **Calin** (not created yet) |
+
+## Calibration (H16, with Tudor)
+
+Run the server with `CALIBRATION_MODE=true` so each session is labelled with an `actor`. Each stored decision
+keeps every signal's score and the id of the weights that produced it (migration 003: run `python migrate.py`
+on every Neon branch before deploying this, or every endpoint fails on the missing columns).
+
+`scoring_weights.json` holds the rule thresholds, the trap weights and the decision tiers. The caps (±2 per signal
+and family, +3 client total, +1 returning prior) are design rules and stay in `scoring.py`.
+
+```sh
+python calibrate.py report                                  # per-actor table, bots that passed, humans that didn't
+python calibrate.py export sessions.csv                     # one row per session: decision, families, signals, features
+cp scoring_weights.json candidate.json                      # edit the numbers, then compare:
+python calibrate.py report --weights candidate.json         # "N decisions differ" = what the change would do
+python calibrate.py report --db <url>                       # another database, e.g. the URL python devdb.py prints
+```
+
+When a candidate looks right, copy it over `scoring_weights.json`, run `pytest`, and open a PR.
+Read-only: `calibrate.py` never writes to the database. CSV files are git-ignored.
 
 ## Notes for the client (Calin)
 

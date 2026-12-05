@@ -8,24 +8,31 @@
     prior         = +1 if a returning passkey device verified in this session
     humanness     = sigmoid(prior + client_total)
 
-Thresholds below are hand-set starting values. Calibration (H16) replaces them with Tudor's numbers;
-only RULES, PASSIVE_RULES and the tier constants should need to change.
+Every number lives in scoring_weights.json (calibration edits only that file; check a candidate with
+`python calibrate.py report --weights <file>`). Labels and reason texts stay here, in TEXTS.
 """
 
+import hashlib
+import json
 import math
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from models import FAMILIES, Decision, Family, Risk, TestName, TrapConfig
-from traps import CANARY_WEIGHT, TRIP_WEIGHTS, find_canaries, tripped_traps
+from traps import TRIP_TYPES, find_canaries, tripped_traps
 
+if TYPE_CHECKING:
+    from store import SessionRecord
+
+WEIGHTS_PATH = Path(__file__).resolve().parent / "scoring_weights.json"
+
+# Design rules (AGENTS.md §8, PLAN §6), not calibration numbers: they stay here, out of the weights file.
 CLIP = 2.0
 CLIENT_CAP = 3.0
 RETURNING_PRIOR = 1.0
-
-LOW_RISK_PASS = 0.70
-HIGH_RISK_PASS = 0.90
-ESCALATE_BELOW = 0.30
 
 TEST_FAMILY: dict[TestName, Family] = {
     "pursuit": "motor",
@@ -42,40 +49,168 @@ TEST_LABEL: dict[TestName, str] = {
 }
 
 Kind = Literal["range", "min", "max", "bad_if_true", "good_if_true"]
+BOOL_KINDS = ("bad_if_true", "good_if_true")
+
+
+@dataclass(frozen=True)
+class Text:
+    label: str
+    unit: str = ""
+    good: str = "human range"
+    bad: str = "outside human range"
+    flag: bool = False      # contract type: JSON boolean (True) or number (False)
+
+
+# Reason texts per feature (contracts §2). The feature keys here are the contract: the weights file
+# must give a rule for exactly these, no more and no fewer.
+TEXTS: dict[str, dict[str, Text]] = {
+    "pursuit": {
+        "lag_ms": Text("Pursuit lag", " ms", bad="not a human reaction lag"),
+        "overshoot": Text("Pursuit overshoot", bad="too precise"),
+        "corrections": Text("Pursuit corrections", bad="too few"),
+        "err_var": Text("Pursuit error variability", bad="too steady"),
+    },
+    "mirror_hand": {
+        "learning_rate": Text("Mirror Hand learning rate", good="gradual adaptation", bad="no human learning curve"),
+        "aftereffect": Text("Mirror Hand aftereffect", good="present", bad="missing"),
+    },
+    "light_move": {
+        "color_corr": Text("Skin colour followed the screen, r =", good="matched", bad="did not match"),
+        "color_lag_ms": Text("Colour reflection lag", " ms", good="camera range", bad="implausible"),
+        "size_motion_corr": Text("Face size vs phone motion, r =", good="matched", bad="did not match"),
+    },
+    "hand_over_face": {
+        "onset_ms": Text("Gesture onset", " ms", good="human reaction", bad="not a human reaction time"),
+        "gesture_ok": Text("Gesture", good="matched the command", bad="did not match the command", flag=True),
+        "overlap": Text("Hand–face overlap", bad="too small"),
+        "landmark_glitch": Text("Face landmarks", bad="glitched under the hand (face-swap artefact)", flag=True),
+    },
+    "behaviour": {
+        "mouse_event_rate": Text("Mouse events", "/s", good="many small moves", bad="too few for a real hand"),
+        "teleport_ratio": Text("Clicks without a path", good="normal", bad="cursor teleported"),
+        "text_without_keys": Text("Typing", bad="text appeared without key presses", flag=True),
+    },
+    "env": {
+        "webdriver": Text("Browser", bad="automation flag set (webdriver)", flag=True),
+        "botd_bot": Text("Browser", bad="automation detected (BotD)", flag=True),
+        "virtual_camera": Text("Camera", bad="virtual camera device", flag=True),
+        "software_renderer": Text("Graphics", bad="software renderer (headless or VM)", flag=True),
+        "input_mismatch": Text("Input", bad="input type doesn't match the device", flag=True),
+    },
+}
+PASSIVE_FAMILIES: tuple[Family, ...] = ("behaviour", "env")
+
+TRAP_TEXT = {
+    "canary": "A hidden page reference code was copied into the input",
+    "ghost_field": "A hidden form field was filled in",
+    "decoy_shortcut": "A hidden shortcut link was used",
+    "format_rule": "Followed a formatting hint shown only in hidden text",
+}
+
+
+# --- weights file ------------------------------------------------------------------------------
+
+class _Strict(BaseModel):
+    # strict: a JSON boolean is not a number; no NaN/Infinity; typos in keys are errors, not ignored.
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+
+class RuleWeights(_Strict):
+    kind: Kind
+    lo: float | None = None   # range lower bound, or the threshold for min/max
+    hi: float | None = None   # range upper bound
+    good: float               # added when the value looks human (>= 0)
+    bad: float                # added when it doesn't (<= 0)
+
+    @model_validator(mode="after")
+    def _check(self) -> "RuleWeights":
+        if self.good < 0 or self.bad > 0:
+            raise ValueError("good must be >= 0 and bad <= 0")
+        if self.kind == "range":
+            if self.lo is None or self.hi is None or not self.lo < self.hi:
+                raise ValueError("range needs lo < hi")
+        elif self.kind in ("min", "max"):
+            if self.lo is None or self.hi is not None:
+                raise ValueError(f"{self.kind} needs lo (and no hi)")
+        elif self.lo is not None or self.hi is not None:
+            raise ValueError(f"{self.kind} takes no lo/hi")
+        return self
+
+
+class Tiers(_Strict):
+    low_risk_pass: float
+    high_risk_pass: float
+    escalate_below: float
+
+    @model_validator(mode="after")
+    def _check(self) -> "Tiers":
+        if not 0 < self.escalate_below < self.low_risk_pass <= self.high_risk_pass < 1:
+            raise ValueError("need 0 < escalate_below < low_risk_pass <= high_risk_pass < 1")
+        return self
+
+
+class WeightsFile(_Strict):
+    help: str | None = Field(None, alias="_help")  # free text, ignored
+    tests: dict[str, dict[str, RuleWeights]]
+    passive: dict[str, dict[str, RuleWeights]]
+    traps: dict[str, float]
+    decision: Tiers
+
+    @model_validator(mode="after")
+    def _check(self) -> "WeightsFile":
+        groups = {**self.tests, **self.passive}
+        if set(self.tests) != set(TEST_FAMILY) or set(self.passive) != set(PASSIVE_FAMILIES):
+            raise ValueError(f"tests must be {sorted(TEST_FAMILY)} and passive {list(PASSIVE_FAMILIES)}")
+        for name, rules in groups.items():
+            if set(rules) != set(TEXTS[name]):
+                raise ValueError(f"{name} must have rules for exactly {sorted(TEXTS[name])} (contracts §2), "
+                                 f"got {sorted(rules)}")
+            for feat, r in rules.items():
+                if TEXTS[name][feat].flag != (r.kind in BOOL_KINDS):
+                    want = "bad_if_true or good_if_true" if TEXTS[name][feat].flag else "range, min or max"
+                    raise ValueError(f"{name}.{feat} is a {'boolean' if TEXTS[name][feat].flag else 'number'} "
+                                     f"in contracts §2: its kind must be {want}")
+        if set(self.traps) != {"canary", *TRIP_TYPES}:
+            raise ValueError(f"traps must be exactly {sorted({'canary', *TRIP_TYPES})}")
+        if any(w > 0 for w in self.traps.values()):
+            raise ValueError("trap weights must be <= 0 (the trap family can only lower the score)")
+        return self
+
+
+class WeightsError(ValueError):
+    pass
 
 
 @dataclass(frozen=True)
 class Rule:
     feature: str
     kind: Kind
-    good: float            # added when the value looks human
-    bad: float             # added when it doesn't (negative)
-    label: str
-    lo: float = 0.0        # range lower bound, or the threshold for min/max
-    hi: float = 0.0        # range upper bound
-    unit: str = ""
-    good_text: str = "human range"
-    bad_text: str = "outside human range"
+    good: float
+    bad: float
+    text: Text
+    lo: float = 0.0
+    hi: float = 0.0
 
     def valid(self, features: dict[str, Any]) -> bool:
         raw = features.get(self.feature)
         if raw is None:
             return False
-        if self.kind in ("bad_if_true", "good_if_true"):
+        if self.kind in BOOL_KINDS:
             return _as_bool(raw) is not None
         return _as_float(raw) is not None
 
     def evaluate(self, features: dict[str, Any]) -> tuple[float, str] | None:
-        if self.feature not in features or features[self.feature] is None:
+        raw = features.get(self.feature)
+        if raw is None:
             return None
-        raw = features[self.feature]
-        if self.kind in ("bad_if_true", "good_if_true"):
+        t = self.text
+        if self.kind in BOOL_KINDS:
             flag = _as_bool(raw)
             if flag is None:
                 return None
             human = (not flag) if self.kind == "bad_if_true" else flag
             score = self.good if human else self.bad
-            return (score, f"{self.label}: {self.good_text if human else self.bad_text}") if score else None
+            return (score, f"{t.label}: {t.good if human else t.bad}") if score else None
         value = _as_float(raw)
         if value is None:
             return None
@@ -85,72 +220,57 @@ class Rule:
             human = value >= self.lo
         else:
             human = value <= self.lo
-        shown = f"{value:g}{self.unit}" if self.unit else f"{value:g}"
         return (self.good if human else self.bad,
-                f"{self.label} {shown} ({self.good_text if human else self.bad_text})")
+                f"{t.label} {value:g}{t.unit} ({t.good if human else t.bad})")
 
 
-# One live test = one signal: its rules are summed, then clipped.
-RULES: dict[TestName, list[Rule]] = {
-    "pursuit": [
-        Rule("lag_ms", "range", 0.8, -1.0, "Pursuit lag", lo=100, hi=500, unit=" ms",
-             bad_text="not a human reaction lag"),
-        Rule("overshoot", "min", 0.4, -0.4, "Pursuit overshoot", lo=0.05, bad_text="too precise"),
-        Rule("corrections", "min", 0.4, -0.4, "Pursuit corrections", lo=3, bad_text="too few"),
-        Rule("err_var", "min", 0.4, -0.4, "Pursuit error variability", lo=0.1, bad_text="too steady"),
-    ],
-    "mirror_hand": [
-        Rule("learning_rate", "range", 0.8, -0.8, "Mirror Hand learning rate", lo=0.05, hi=0.95,
-             good_text="gradual adaptation", bad_text="no human learning curve"),
-        Rule("aftereffect", "min", 1.0, -0.8, "Mirror Hand aftereffect", lo=0.05,
-             good_text="present", bad_text="missing"),
-    ],
-    "light_move": [
-        Rule("color_corr", "min", 0.8, -0.8, "Skin colour followed the screen, r =", lo=0.5,
-             good_text="matched", bad_text="did not match"),
-        Rule("color_lag_ms", "range", 0.4, -0.4, "Colour reflection lag", lo=30, hi=600, unit=" ms",
-             good_text="camera range", bad_text="implausible"),
-        Rule("size_motion_corr", "min", 0.8, -1.0, "Face size vs phone motion, r =", lo=0.5,
-             good_text="matched", bad_text="did not match"),
-    ],
-    "hand_over_face": [
-        Rule("onset_ms", "range", 0.6, -0.8, "Gesture onset", lo=250, hi=2500, unit=" ms",
-             good_text="human reaction", bad_text="not a human reaction time"),
-        Rule("gesture_ok", "good_if_true", 0.6, -0.6, "Gesture",
-             good_text="matched the command", bad_text="did not match the command"),
-        Rule("overlap", "min", 0.4, -0.4, "Hand–face overlap", lo=0.2, bad_text="too small"),
-        Rule("landmark_glitch", "bad_if_true", 0.0, -1.0, "Face landmarks",
-             bad_text="glitched under the hand (face-swap artefact)"),
-    ],
-}
+@dataclass(frozen=True)
+class Weights:
+    """The scoring numbers, loaded and checked from a weights file."""
+    rules: dict[str, list[Rule]]          # test name or passive family -> rules (in TEXTS order)
+    traps: dict[str, float]               # "canary" and trip types -> weight
+    low_risk_pass: float
+    high_risk_pass: float
+    escalate_below: float
+    id: str                               # short hash of the numbers, stored with each decision
 
-# Passive features: each one is its own signal, so correlated flags never stack.
-PASSIVE_RULES: dict[Family, list[Rule]] = {
-    "behaviour": [
-        Rule("mouse_event_rate", "min", 0.6, -0.8, "Mouse events", lo=20, unit="/s",
-             good_text="many small moves", bad_text="too few for a real hand"),
-        Rule("teleport_ratio", "max", 0.4, -1.0, "Clicks without a path", lo=0.2,
-             good_text="normal", bad_text="cursor teleported"),
-        Rule("text_without_keys", "bad_if_true", 0.0, -1.0, "Typing",
-             bad_text="text appeared without key presses"),
-    ],
-    "env": [
-        Rule("webdriver", "bad_if_true", 0.0, -2.0, "Browser", bad_text="automation flag set (webdriver)"),
-        Rule("botd_bot", "bad_if_true", 0.0, -2.0, "Browser", bad_text="automation detected (BotD)"),
-        Rule("virtual_camera", "bad_if_true", 0.0, -1.5, "Camera", bad_text="virtual camera device"),
-        Rule("software_renderer", "bad_if_true", 0.0, -0.75, "Graphics",
-             bad_text="software renderer (headless or VM)"),
-        Rule("input_mismatch", "bad_if_true", 0.0, -0.5, "Input",
-             bad_text="input type doesn't match the device"),
-    ],
-}
 
+def parse_weights(raw: Any) -> Weights:
+    try:
+        f = WeightsFile.model_validate(raw)
+    except ValidationError as e:
+        raise WeightsError(f"invalid scoring weights:\n{e}") from None
+    groups = {**f.tests, **f.passive}
+    rules = {name: [Rule(feat, groups[name][feat].kind, groups[name][feat].good, groups[name][feat].bad, text,
+                         groups[name][feat].lo or 0.0, groups[name][feat].hi or 0.0)
+                    for feat, text in TEXTS[name].items()]
+             for name in TEXTS}
+    numbers = f.model_dump(exclude={"help"})
+    digest = hashlib.sha256(json.dumps(numbers, sort_keys=True).encode()).hexdigest()[:8]
+    return Weights(rules=rules, traps=dict(f.traps), low_risk_pass=f.decision.low_risk_pass,
+                   high_risk_pass=f.decision.high_risk_pass, escalate_below=f.decision.escalate_below, id=digest)
+
+
+def load_weights(path: str | Path = WEIGHTS_PATH) -> Weights:
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise WeightsError(f"cannot read scoring weights {path}: {e}") from None
+    return parse_weights(raw)
+
+
+# Loaded once at import: a broken weights file stops the server at startup, not mid-demo.
+WEIGHTS = load_weights()
+
+
+# --- scoring -----------------------------------------------------------------------------------
 
 @dataclass
 class Signal:
     family: Family
     score: float
     reasons: list[tuple[float, str]] = field(default_factory=list)
+    source: str = ""   # test name, passive feature, or "trap:<type>"
 
 
 @dataclass
@@ -173,6 +293,15 @@ class ScoreOutput:
     families: dict[Family, float]
     reasons: list[str]
     logit: float
+    signals: list[Signal] = field(default_factory=list)
+    weights_id: str = ""
+
+    def stored(self) -> dict[str, Any]:
+        """What the store keeps per decision: the API fields plus each signal's score and the weights used."""
+        return {"humanness": self.humanness, "decision": self.decision, "families": self.families,
+                "reasons": self.reasons, "weights": self.weights_id,
+                "signals": [{"source": s.source, "family": s.family, "score": round(s.score, 3)}
+                            for s in self.signals]}
 
 
 def _as_float(v: Any) -> float | None:
@@ -187,43 +316,44 @@ def _as_bool(v: Any) -> bool | None:
     return v if isinstance(v, bool) else None  # contract flags are JSON booleans
 
 
-def clip(x: float, lo: float = -CLIP, hi: float = CLIP) -> float:
-    return max(lo, min(hi, x))
+def clip(x: float, limit: float = CLIP) -> float:
+    return max(-limit, min(limit, x))
 
 
 def sigmoid(x: float) -> float:
     return 1.0 / (1.0 + math.exp(-x))
 
 
-def is_complete(test: TestName, features: dict[str, Any]) -> bool:
+def is_complete(test: TestName, features: dict[str, Any], w: Weights | None = None) -> bool:
     """A test counts as done only if every contract feature for it is present and well-typed.
     Empty or partial features are treated as a skipped test (no "missing = zero" downgrade)."""
-    return all(r.valid(features) for r in RULES[test])
+    return all(r.valid(features) for r in (w or WEIGHTS).rules[test])
 
 
-def signal_for_test(test: TestName, features: dict[str, Any]) -> Signal:
-    hits = [h for r in RULES[test] if (h := r.evaluate(features))]
-    return Signal(TEST_FAMILY[test], clip(sum(s for s, _ in hits)), hits)
+def signal_for_test(test: TestName, features: dict[str, Any], w: Weights | None = None) -> Signal:
+    w = w or WEIGHTS
+    hits = [h for r in w.rules[test] if (h := r.evaluate(features))]
+    return Signal(TEST_FAMILY[test], clip(sum(s for s, _ in hits)), hits, test)
 
 
-def passive_signals(passive: dict[str, Any]) -> list[Signal]:
+def passive_signals(passive: dict[str, Any], w: Weights | None = None) -> list[Signal]:
+    w = w or WEIGHTS
     out = []
-    for fam, rules in PASSIVE_RULES.items():
-        for r in rules:
+    for fam in PASSIVE_FAMILIES:
+        for r in w.rules[fam]:
             if h := r.evaluate(passive):
-                out.append(Signal(fam, clip(h[0]), [h]))
+                out.append(Signal(fam, clip(h[0]), [h], r.feature))
     return out
 
 
-def trap_signals(traps: list[TrapConfig], *payloads: Any, trap_fields: dict[str, Any]) -> list[Signal]:
-    out = [Signal("trap", CANARY_WEIGHT, [(CANARY_WEIGHT, "A hidden page reference code was copied into the input")])
-           for _ in find_canaries(traps, *payloads)]
+def trap_signals(traps: list[TrapConfig], *payloads: Any, trap_fields: dict[str, Any],
+                 w: Weights | None = None) -> list[Signal]:
+    w = w or WEIGHTS
+    out = []
+    for _ in find_canaries(traps, *payloads):
+        out.append(Signal("trap", w.traps["canary"], [(w.traps["canary"], TRAP_TEXT["canary"])], "trap:canary"))
     for t in tripped_traps(traps, trap_fields):
-        w = TRIP_WEIGHTS[t.type]
-        text = {"ghost_field": "A hidden form field was filled in",
-                "decoy_shortcut": "A hidden shortcut link was used",
-                "format_rule": "Followed a formatting hint shown only in hidden text"}.get(t.type, "Hidden page hint followed")
-        out.append(Signal("trap", w, [(w, text)]))
+        out.append(Signal("trap", w.traps[t.type], [(w.traps[t.type], TRAP_TEXT[t.type])], f"trap:{t.type}"))
     return out
 
 
@@ -237,13 +367,14 @@ def family_scores(signals: list[Signal]) -> dict[Family, float]:
     return fams
 
 
-def score(inp: ScoreInput) -> ScoreOutput:
+def score(inp: ScoreInput, w: Weights | None = None) -> ScoreOutput:
+    w = w or WEIGHTS
     signals: list[Signal] = []
-    done = [t for t in inp.planned_tests if t in inp.results and is_complete(t, inp.results[t])]
+    done = [t for t in inp.planned_tests if t in inp.results and is_complete(t, inp.results[t], w)]
     for test in done:
-        signals.append(signal_for_test(test, inp.results[test]))
-    signals += passive_signals(inp.passive)
-    signals += trap_signals(inp.traps, inp.results, inp.passive, inp.trap_fields, trap_fields=inp.trap_fields)
+        signals.append(signal_for_test(test, inp.results[test], w))
+    signals += passive_signals(inp.passive, w)
+    signals += trap_signals(inp.traps, inp.results, inp.passive, inp.trap_fields, trap_fields=inp.trap_fields, w=w)
 
     fams = family_scores(signals)
     client_total = min(sum(fams.values()), CLIENT_CAP)
@@ -262,7 +393,7 @@ def score(inp: ScoreInput) -> ScoreOutput:
     # Automation flags are facts, not weights: they escalate whatever calibration does to the numbers.
     # A copied canary does NOT escalate: a human using an AI assistant trips it too (PLAN §5: human step-up).
     automation = inp.passive.get("webdriver") is True or inp.passive.get("botd_bot") is True
-    if automation or (humanness < ESCALATE_BELOW and not missing):
+    if automation or (humanness < w.escalate_below and not missing):
         decision = "escalate"
         reasons.append("Strong non-human evidence: escalated for review")
         if missing:
@@ -281,12 +412,12 @@ def score(inp: ScoreInput) -> ScoreOutput:
         decision = "step_up"
         reasons.append("Hidden page hint followed: confirm in person")
     elif inp.risk == "low":
-        decision = "pass" if humanness >= LOW_RISK_PASS else "step_up"
-    elif humanness >= HIGH_RISK_PASS and inp.passkey_signed_in:
+        decision = "pass" if humanness >= w.low_risk_pass else "step_up"
+    elif humanness >= w.high_risk_pass and inp.passkey_signed_in:
         decision = "pass"
     else:
         decision = "step_up"
-        if humanness >= HIGH_RISK_PASS:
+        if humanness >= w.high_risk_pass:
             reasons.append("High-risk action: confirm with a passkey you registered earlier")
 
     return ScoreOutput(
@@ -295,4 +426,24 @@ def score(inp: ScoreInput) -> ScoreOutput:
         families={f: round(v, 2) for f, v in fams.items()},
         reasons=reasons,
         logit=logit,
+        signals=signals,
+        weights_id=w.id,
+    )
+
+
+def score_input(rec: "SessionRecord") -> ScoreInput:
+    """Everything the score needs from a stored session (used by /finish and by calibrate.py)."""
+    return ScoreInput(
+        risk=rec.risk,  # type: ignore[arg-type]
+        planned_tests=[s["test"] for s in rec.plan],
+        results=rec.results,
+        passive=rec.passive or {},
+        trap_fields=rec.trap_fields,
+        traps=[TrapConfig.model_validate(t) for t in rec.traps],
+        # A claimed device must be the one that signed in; otherwise any earlier passkey would do.
+        passkey_signed_in=rec.passkey_signed_in
+        and (rec.claimed_credential_id is None or rec.credential_id == rec.claimed_credential_id),
+        returning_verified=rec.returning_device and rec.passkey_signed_in
+        and rec.credential_id == rec.claimed_credential_id,
+        requires_passkey=rec.requires_passkey,
     )

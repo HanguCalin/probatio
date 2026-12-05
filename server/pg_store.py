@@ -9,11 +9,29 @@ from psycopg_pool import ConnectionPool
 from store import DeviceRecord, SessionRecord, merge_passive, merge_trap_fields
 
 
+_DECISION_COLS = "humanness, decision, families, reasons, signals, weights"
+
+
+def _record(row: dict[str, Any], results: dict[str, Any], d: dict[str, Any] | None) -> SessionRecord:
+    return SessionRecord(
+        id=str(row["id"]), nonce=row["nonce"], trigger=row["trigger"], risk=row["risk"],
+        nickname=row["nickname"], plan=row["plan"], traps=row["traps"], actor=row["actor"],
+        claimed_credential_id=row["claimed_credential_id"], credential_id=row["credential_id"],
+        returning_device=row["returning_device"], requires_passkey=row["requires_passkey"],
+        passkey_verified=row["passkey_verified"], passkey_signed_in=row["passkey_signed_in"],
+        results=results, passive=row["passive"],
+        trap_fields=row["trap_fields"],
+        passkey_challenge=bytes(row["passkey_challenge"]) if row["passkey_challenge"] else None,
+        passkey_challenge_kind=row["passkey_challenge_kind"], created_at=row["created_at"],
+        finished_at=row["finished_at"], decision=dict(d) if d else None,
+    )
+
+
 class PgStore:
-    def __init__(self, database_url: str) -> None:
+    def __init__(self, database_url: str, timeout: float = 30.0) -> None:
         # Neon's pooler is PgBouncer in transaction mode: server-side prepared statements must be off.
         self.pool = ConnectionPool(
-            database_url, min_size=1, max_size=5, open=True,
+            database_url, min_size=1, max_size=5, open=True, timeout=timeout,
             kwargs={"prepare_threshold": None, "autocommit": True, "row_factory": dict_row},
         )
 
@@ -39,20 +57,23 @@ class PgStore:
                 return None
             results = {r["test"]: r["features"] for r in
                        conn.execute("SELECT test, features FROM results WHERE session_id = %s", (session_id,))}
-            d = conn.execute("SELECT humanness, decision, families, reasons FROM decisions WHERE session_id = %s",
-                             (session_id,)).fetchone()
-        return SessionRecord(
-            id=str(row["id"]), nonce=row["nonce"], trigger=row["trigger"], risk=row["risk"],
-            nickname=row["nickname"], plan=row["plan"], traps=row["traps"], actor=row["actor"],
-            claimed_credential_id=row["claimed_credential_id"], credential_id=row["credential_id"],
-            returning_device=row["returning_device"], requires_passkey=row["requires_passkey"],
-            passkey_verified=row["passkey_verified"], passkey_signed_in=row["passkey_signed_in"],
-            results=results, passive=row["passive"],
-            trap_fields=row["trap_fields"],
-            passkey_challenge=bytes(row["passkey_challenge"]) if row["passkey_challenge"] else None,
-            passkey_challenge_kind=row["passkey_challenge_kind"], created_at=row["created_at"],
-            finished_at=row["finished_at"], decision=dict(d) if d else None,
-        )
+            d = conn.execute(f"SELECT {_DECISION_COLS} FROM decisions WHERE session_id = %s", (session_id,)).fetchone()
+        return _record(row, results, d)
+
+    def finished_sessions(self, limit: int | None = None) -> list[SessionRecord]:
+        """The latest `limit` finished sessions (all if None or 0), oldest first, with results and decision.
+        Three queries, not one per session."""
+        with self.pool.connection() as conn:
+            rows = list(conn.execute(
+                """SELECT * FROM (SELECT * FROM sessions WHERE finished_at IS NOT NULL
+                       ORDER BY finished_at DESC LIMIT %s) s ORDER BY finished_at""", (limit or None,)))
+            ids = [r["id"] for r in rows]
+            results: dict[Any, dict[str, Any]] = {i: {} for i in ids}
+            for r in conn.execute("SELECT session_id, test, features FROM results WHERE session_id = ANY(%s)", (ids,)):
+                results[r["session_id"]][r["test"]] = r["features"]
+            decisions = {d.pop("session_id"): d for d in conn.execute(
+                f"SELECT session_id, {_DECISION_COLS} FROM decisions WHERE session_id = ANY(%s)", (ids,))}
+        return [_record(r, results[r["id"]], decisions.get(r["id"])) for r in rows]
 
     def add_result(self, session_id: str, test: str, features: dict[str, Any], client_duration_ms: float) -> bool:
         with self.pool.connection() as conn:
@@ -79,12 +100,13 @@ class PgStore:
         with self.pool.connection() as conn, conn.transaction():
             conn.execute("UPDATE sessions SET finished_at = now() WHERE id = %s AND finished_at IS NULL", (session_id,))
             conn.execute(
-                """INSERT INTO decisions (session_id, humanness, decision, families, reasons)
-                   VALUES (%s, %s, %s, %s, %s)
+                """INSERT INTO decisions (session_id, humanness, decision, families, reasons, signals, weights)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s)
                    ON CONFLICT (session_id) DO UPDATE SET humanness = EXCLUDED.humanness,
-                       decision = EXCLUDED.decision, families = EXCLUDED.families, reasons = EXCLUDED.reasons""",
-                (session_id, decision["humanness"], decision["decision"],
-                 Jsonb(decision["families"]), Jsonb(decision["reasons"])),
+                       decision = EXCLUDED.decision, families = EXCLUDED.families, reasons = EXCLUDED.reasons,
+                       signals = EXCLUDED.signals, weights = EXCLUDED.weights""",
+                (session_id, decision["humanness"], decision["decision"], Jsonb(decision["families"]),
+                 Jsonb(decision["reasons"]), Jsonb(decision.get("signals", [])), decision.get("weights")),
             )
 
     def set_challenge(self, session_id: str, challenge: bytes | None, kind: str | None) -> None:
