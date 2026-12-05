@@ -73,8 +73,8 @@
   </section>
 
   <section id="formSection">
-    <h2>3. Payment form (passive signals + agent traps)</h2>
-    <p>Fill it in as you normally would.</p>
+    <h2>3. Payment form</h2>
+    <p>Pay <strong>1,249.90 €</strong> to <strong>DE89 3704 0044 0532 0130 00</strong>, reference <strong>Invoice 2026-114</strong>. Fill it in as you normally would.</p>
     <form class="form" id="payForm" autocomplete="off">
       <div id="trapSlotTop"></div>
       <label>Amount (€) <input data-testid="amount-input" name="amount" inputmode="decimal" /></label>
@@ -338,7 +338,7 @@
 
   // Hidden format rules count as followed only when the typed value matches the hidden format.
   const FORMAT_FOLLOWED = {
-    format_no_decimals: f => /^\d+$/.test((f['amount-input'] || '').trim()),
+    format_no_decimals: f => /^\d{3,}$/.test((f['amount-input'] || '').trim()), // same rule as client/lib/traps/store.ts
     format_iban_lower: f => /^[a-z0-9]{15,34}$/.test((f['iban-input'] || '').trim())
   };
 
