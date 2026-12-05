@@ -12,13 +12,14 @@ Pure JavaScript feature modules: raw input in, feature object out (shapes in `co
 
 ## Run the tests
 
-```
-cd client/lib/features
-npm install
-npm test
-```
+The modules have no dependencies. Their tests run with the rest of the client:
 
-When the Next.js app exists, Vitest can move into `client/package.json`; the modules have no dependencies.
+```
+cd client
+npm ci
+npm test                          # all client tests
+npx vitest run lib/features       # only these modules
+```
 
 ## `pursuit.js`
 

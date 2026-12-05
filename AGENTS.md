@@ -44,7 +44,7 @@ Owners fill these in when their folder is set up.
 | Folder | Install | Run | Test |
 | --- | --- | --- | --- |
 | `client/` | `npm ci` | `npm run dev` | `npm test` (Vitest; `npx tsc --noEmit`, `npm run lint`) |
-| `client/lib/features/` | `npm install` | n/a | `npx vitest` |
+| `client/lib/features/` | covered by `client/` | n/a | `npx vitest run lib/features` (from `client/`) |
 | `server/` | `pip install -r requirements-dev.txt` (Python 3.12; deploy: `requirements.txt`) | `uvicorn main:app --reload` (no DB: `python devdb.py`) | `pytest` |
 | `attacks/` | `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && .venv/bin/playwright install chromium` | `.venv/bin/python frame_diff.py --selftest` · `smart_bot.py` · `browser_use_agent.py` (LLM budget ~$7) | `.venv/bin/python test_frame_diff.py` |
 | `analysis/` | `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt` | `python3 -m http.server 8080` (repo root) → `/analysis/capture.html` · `jupyter lab calibration.ipynb` | n/a |
