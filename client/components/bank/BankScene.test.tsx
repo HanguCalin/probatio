@@ -70,6 +70,13 @@ async function startAndFill() {
 }
 
 describe("BankScene", () => {
+  it("the bank logo links to /", () => {
+    render(<BankScene />);
+    const logo = screen.getByRole("link", { name: "Nummus" });
+    expect(logo.closest("header")).not.toBeNull();
+    expect(logo.getAttribute("href")).toBe("/");
+  });
+
   it("creates A (laptop, actor from the URL) and B (phone, no actor) on Start", async () => {
     await startAndFill();
     expect(api.createSession).toHaveBeenCalledWith({ trigger: "agent", risk: "high", device: "laptop", actor: "browser_use" });

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { TEST_COMPONENTS } from "@/components/tests/registry";
 import { completeFeatures, FEATURE_KEYS, type TestProps, type TestResult } from "@/components/tests/types";
@@ -192,6 +193,21 @@ export function PlayFlow() {
     (button ?? slotRef.current)?.focus();
   }, [viewKey, run]);
 
+  // On phones the action bar sticks to the bottom of the screen, on top of the content behind it, and a
+  // blocked camera makes it taller (two buttons). So once per camera and motion answer, scroll the result
+  // into view with the bar's height (measured now, buttons already swapped) as its scroll margin: it stops
+  // above the bar, not under it. Not the page's scroll padding: that would make every focus move onto a
+  // bar button scroll the page to the bottom. Desktop (bar not sticky, lg: and up) is left alone.
+  const accessRef = useRef<HTMLDivElement>(null);
+  const answer = step === 0 && hasAsked({ camera }) ? `${camera}:${motion}` : null;
+  useEffect(() => {
+    const bar = actionsRef.current;
+    const result = accessRef.current;
+    if (!answer || !bar || !result || getComputedStyle(bar).position !== "sticky") return;
+    result.style.scrollMarginBottom = `${bar.offsetHeight}px`;
+    result.scrollIntoView?.({ block: "nearest" });
+  }, [answer]);
+
   // Back to a clean first gate: no session (the loading screen shows), nothing asked, nothing decided.
   function resetFlow() {
     setSession(null);
@@ -363,9 +379,13 @@ export function PlayFlow() {
   const status = done
     ? `All ${total} gates done`
     : `Gate ${step + 1} of ${total} · next: ${next?.name ?? "your result"}`;
+  // From Start to the result a run is under way: the logo is plain text, so a stray tap can't end it.
+  // The bank phone's run (intro to payment confirmation) keeps it plain too: the laptop waits on session B.
+  // Its end screens (bad link, timed out, already done) do link: nothing waits on them.
+  const home = !joining && (done || (step === 0 && !ready));
 
   return (
-    <Shell head={<Head status={status} />}>
+    <Shell head={<Head status={status} home={home} />}>
       <SignBand stepKey={step} gate={current} number={done ? null : step + 1} advance={step > 0} />
 
       <div className="mx-auto flex w-full max-w-xl flex-1 flex-col px-5 lg:max-w-3xl">
@@ -380,7 +400,11 @@ export function PlayFlow() {
         )}
 
         {/* Mounted before the answer arrives, so screen readers announce the camera and motion result. */}
-        {step === 0 && <div role="status">{asked && <AccessResult device={device} camera={camera} motion={motion} />}</div>}
+        {step === 0 && (
+          <div ref={accessRef} role="status">
+            {asked && <AccessResult device={device} camera={camera} motion={motion} />}
+          </div>
+        )}
 
         {step > 0 && current && item && (
           <>
@@ -495,11 +519,18 @@ function Shell({ head, children }: { head: React.ReactNode; children: React.Reac
   );
 }
 
-function Head({ status }: { status: string | null }) {
+/** `home`: the logo links to `/`. Off while a run is under way. */
+function Head({ status, home = true }: { status: string | null; home?: boolean }) {
   return (
     <header className="border-b-2 border-graphite">
       <div className="mx-auto flex w-full max-w-xl items-center justify-between gap-4 px-5 py-3.5 lg:max-w-3xl">
-        <span className="text-[17px] font-extrabold">Probatio</span>
+        {home ? (
+          <Link href="/" className="-my-2.5 py-2.5 text-[17px] font-extrabold no-underline hover:underline">
+            Probatio
+          </Link>
+        ) : (
+          <span className="text-[17px] font-extrabold">Probatio</span>
+        )}
         {status && <span className="text-right text-[14px] font-semibold tabular-nums">{status}</span>}
       </div>
     </header>

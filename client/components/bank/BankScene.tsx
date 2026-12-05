@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Pictogram } from "@/components/play/Pictogram";
 import { QrCode } from "@/components/stage/QrCode";
@@ -180,7 +181,9 @@ export function BankScene() {
       <header className="border-b-2 border-graphite">
         <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4 px-5 py-3.5">
           <span className="flex items-baseline gap-3">
-            <span className="text-[21px] font-extrabold">Nummus</span>
+            <Link href="/" className="-my-2 py-2 text-[21px] font-extrabold no-underline hover:underline">
+              Nummus
+            </Link>
             <span className="text-[14px] font-semibold text-muted">Fictional bank</span>
           </span>
           {status && <span className="text-right text-[14px] font-semibold tabular-nums">{status}</span>}
