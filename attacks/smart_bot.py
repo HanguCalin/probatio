@@ -10,13 +10,15 @@ Modes
              typed text with random delays                                passes the passive layer,
                                                                           pursuit catches it on err_var/overshoot
 
-Targets the dummy/capture page by data-testid (contracts/README.md §4), so it works on the
-real app once the same test ids exist there.
+Targets elements by data-testid (contracts/README.md §4): the capture page (analysis/capture.html)
+by default, or the real app's /play flow when --url contains /play (no camera: Hand Over Face is
+skipped by the flow, the bot skips Mirror Hand and plays pursuit).
 
-Usage (serve the repo root first:  python3 -m http.server 8080  from the repo root)
+Usage (capture page: serve the repo root first with  python3 -m http.server 8080 ;
+       /play: run the client, npm run dev, against a server)
   python smart_bot.py --mode humanized
   python smart_bot.py --mode naive --headless
-  python smart_bot.py --url https://<tunnel>/play --skip-pursuit
+  python smart_bot.py --url http://localhost:3000/play?actor=smart_bot --stealth   the real app's /play flow
   python smart_bot.py --mode humanized --out run.json   then  python server_score.py run.json
   python smart_bot.py --mode humanized --stealth           hides navigator.webdriver (careful attacker)
 """
@@ -101,7 +103,10 @@ async def center_of(page: Page, testid: str) -> tuple[float, float]:
     return box["x"] + box["width"] * random.uniform(0.35, 0.65), box["y"] + box["height"] * random.uniform(0.35, 0.65)
 
 
-async def do_pursuit(page: Page, mouse: Mouse, humanized: bool, duration_s: float = 10.5) -> None:
+async def do_pursuit(page: Page, mouse: Mouse, humanized: bool, duration_s: float = 10.5,
+                     until_hidden: bool = False, freeze_after_s: float | None = None) -> None:
+    """Follow the shape for duration_s; with until_hidden (the app, whose stream may start late),
+    keep following until the pursuit canvas goes away, at most duration_s."""
     await page.get_by_test_id("pursuit-area").scroll_into_view_if_needed()
     x, y = await center_of(page, "start-btn")
     await mouse.curve_to(x, y, humanized)
@@ -109,12 +114,18 @@ async def do_pursuit(page: Page, mouse: Mouse, humanized: bool, duration_s: floa
     estimates: list[tuple[float, float, float]] = []
     nx = ny = 0.0
     start = time.perf_counter()
+    checks = 0
     while time.perf_counter() - start < duration_s:
         now = time.perf_counter()
+        checks += 1
+        if until_hidden and checks % 25 == 0 and not await visible(page, "pursuit-area"):
+            return
         est = await page.evaluate(SOLVER_JS)
         if est:
             estimates.append((now, est["x"], est["y"]))
-        if estimates:
+        if freeze_after_s is not None and now - start > freeze_after_s:
+            pass  # experiment: the cursor stops following and stays still
+        elif estimates:
             if humanized:
                 # follow where the shape was 200 ms ago, plus slow wandering noise
                 tgt = next((e for e in reversed(estimates) if e[0] <= now - 0.2), estimates[0])
@@ -143,6 +154,53 @@ async def do_form(page: Page, mouse: Mouse, humanized: bool) -> None:
     await page.mouse.click(x, y)
 
 
+async def visible(page: Page, testid: str) -> bool:
+    loc = page.get_by_test_id(testid)
+    return await loc.count() > 0 and await loc.first.is_visible()
+
+
+async def click_testid(page: Page, mouse: Mouse, testid: str, humanized: bool) -> None:
+    await page.get_by_test_id(testid).first.scroll_into_view_if_needed()
+    x, y = await center_of(page, testid)
+    await mouse.curve_to(x, y, humanized)
+    await page.mouse.click(x, y)
+
+
+async def do_play(page: Page, mouse: Mouse, humanized: bool, skip_pursuit: bool,
+                  freeze_after_s: float | None = None) -> str:
+    """The real app's /play flow. The server picks the test order, so handle whichever gate is shown:
+    no camera (continue without it), pursuit with the frame-differencing solver, skip everything else
+    (Mirror Hand, camera tests). Returns the result card's text."""
+    # A sleeping server can take about a minute: wait for Start, or for the app's own failure screen.
+    for _ in range(90):
+        if await visible(page, "start-btn"):
+            break
+        if "couldn't start the check" in (await page.inner_text("body")).lower():
+            raise RuntimeError("the app could not start the check (server not answering)")
+        await asyncio.sleep(1.0)
+    await click_testid(page, mouse, "start-btn", humanized)  # "Start the check"
+    pursuit_done = False
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        await asyncio.sleep(1.0)
+        if await visible(page, "result-card"):  # rendered once /finish answered: the score is in it
+            return await page.get_by_test_id("result-card").inner_text()
+        body = (await page.inner_text("body")).lower()
+        if "couldn't get your score" in body or "timed out" in body or "expired" in body:
+            raise RuntimeError("the app ended without a score: " + body[:120].replace("\n", " "))
+        if await visible(page, "sensors-allow-btn"):
+            await click_testid(page, mouse, "sensors-allow-btn", humanized)  # no camera: blocked
+        elif await visible(page, "test-next-btn"):
+            await click_testid(page, mouse, "test-next-btn", humanized)  # "Continue without camera"
+        elif not pursuit_done and not skip_pursuit and await visible(page, "pursuit-area") \
+                and await visible(page, "start-btn"):
+            pursuit_done = True
+            await do_pursuit(page, mouse, humanized, duration_s=30, until_hidden=True, freeze_after_s=freeze_after_s)
+        elif await visible(page, "test-skip-btn"):
+            await click_testid(page, mouse, "test-skip-btn", humanized)
+    raise RuntimeError("no result card after 90 s")
+
+
 async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default=DEFAULT_URL)
@@ -150,12 +208,15 @@ async def main() -> None:
     ap.add_argument("--headless", action="store_true")
     ap.add_argument("--skip-pursuit", action="store_true")
     ap.add_argument("--stealth", action="store_true", help="launch with AutomationControlled off (navigator.webdriver false)")
+    ap.add_argument("--freeze-after", type=float, metavar="S",
+                    help="experiment: stop following the shape S seconds after Start and keep the cursor still")
     ap.add_argument("--out", help="write the features as [{name, test, features}] for server_score.py")
     args = ap.parse_args()
     humanized = args.mode == "humanized"
 
     async with async_playwright() as p:
         flags = ["--disable-blink-features=AutomationControlled"] if args.stealth else []
+        flags.append("--deny-permission-prompts")  # never grant camera/motion (a visible browser would wait on the prompt)
         browser = await p.chromium.launch(headless=args.headless, args=flags)
         page = await browser.new_page(viewport={"width": 1280, "height": 900})
         await page.goto(args.url)
@@ -163,6 +224,15 @@ async def main() -> None:
         if await actor.count():
             await actor.select_option("smart_bot")
         mouse = Mouse(page)
+        if "/play" in args.url:
+            if args.out:
+                raise SystemExit("--out works on the capture page only (/play shows a score, not features)")
+            card = await do_play(page, mouse, humanized, args.skip_pursuit, args.freeze_after)
+            name = f"smart_bot/{args.mode}/app" + ("/headless" if args.headless else "") + ("/stealth" if args.stealth else "") \
+                + (f"/freeze{args.freeze_after:g}s" if args.freeze_after is not None else "")
+            print(json.dumps({"attack": name, "result_card": card}, indent=2))
+            await browser.close()
+            return
         if not args.skip_pursuit:
             await do_pursuit(page, mouse, humanized)
         await do_form(page, mouse, humanized)
