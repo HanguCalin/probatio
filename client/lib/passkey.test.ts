@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { b64urlToBytes, bytesToB64url, creationOptions, requestOptions } from "./passkey";
 
 describe("base64url", () => {
@@ -29,5 +29,20 @@ describe("WebAuthn options", () => {
   it("get: allowCredentials ids become bytes; a missing list stays undefined", () => {
     expect(Array.from(requestOptions({ challenge: "AQ", allowCredentials: [{ id: "AQID", type: "public-key" }] }).allowCredentials![0].id as Uint8Array)).toEqual([1, 2, 3]);
     expect(requestOptions({ challenge: "AQ" }).allowCredentials).toBeUndefined();
+  });
+});
+
+describe("saved credential (localStorage)", () => {
+  it("round-trips, and private mode (storage throws) degrades to nothing saved", async () => {
+    const { saveCredential, savedCredential } = await import("./passkey");
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) });
+    expect(savedCredential()).toBeUndefined();
+    saveCredential("c1");
+    expect(savedCredential()).toBe("c1");
+    vi.stubGlobal("localStorage", { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } });
+    expect(() => saveCredential("c2")).not.toThrow();
+    expect(savedCredential()).toBeUndefined();
+    vi.unstubAllGlobals();
   });
 });

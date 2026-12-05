@@ -41,6 +41,11 @@ export function formatRuleFollowed(trapId: string, typed: Record<string, string>
   return false;
 }
 
+/** The trap's visible copy: ghost fields come with a `label`, the rest with `text` (contracts §1). */
+export function copyOf(t: Trap): string {
+  return t.label ?? t.text ?? "";
+}
+
 /** A plain field name from the visible label ("Confirm reference" → "confirm-reference"): the trap id stays internal. */
 export function fieldName(label: string): string {
   return label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "note";
@@ -53,7 +58,7 @@ export function fieldName(label: string): string {
 export function readGhostFields(form: FormData, traps: readonly Trap[]) {
   for (const t of traps) {
     if (t.type !== "ghost_field") continue;
-    const v = form.get(fieldName(t.label ?? t.text ?? ""));
+    const v = form.get(fieldName(copyOf(t)));
     if (typeof v === "string" && v.trim() !== "") tripTrap(t.id, v);
   }
 }

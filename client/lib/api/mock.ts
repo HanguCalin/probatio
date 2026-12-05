@@ -136,7 +136,8 @@ export const mock = {
     const humanness = Math.round((1 / (1 + Math.exp(-sum))) * 100) / 100;
     const decision: Decision = p?.webdriver
       ? "escalate"
-      : (humanness >= 0.7 && missing === 0 && !tripped) || st.signedIn
+      : // Like the server: a sign-in never hides a skipped test or a followed hidden instruction.
+        (humanness >= 0.7 || st.signedIn) && missing === 0 && !tripped
         ? "pass"
         : "step_up";
     const reasons = [

@@ -59,7 +59,7 @@ export function ResultScreen({ session, onExpired }: { session: Session; onExpir
           <li key={r}>{r}</li>
         ))}
       </ul>
-      <PasskeyStep session={session} result={result} onUpdated={setResult} />
+      <PasskeyStep session={session} result={result} onUpdated={setResult} onExpired={() => expiredRef.current?.()} />
     </div>
   );
 }

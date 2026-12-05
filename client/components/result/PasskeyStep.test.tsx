@@ -4,12 +4,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FinishResponse, Session } from "@/lib/api/types";
 
 const pk = vi.hoisted(() => ({
-  passkeysSupported: vi.fn(() => true),
+  passkeysSupported: vi.fn(),
   runPasskey: vi.fn(),
   saveCredential: vi.fn(),
-  savedCredential: vi.fn(() => undefined as string | undefined),
+  savedCredential: vi.fn(),
 }));
-const api = vi.hoisted(() => ({ finishSession: vi.fn() }));
+const api = vi.hoisted(() => {
+  class ApiError extends Error {
+    constructor(readonly status: number) {
+      super(String(status));
+    }
+    get expired() {
+      return this.status === 410;
+    }
+  }
+  return { ApiError, finishSession: vi.fn() };
+});
 vi.mock("@/lib/passkey", () => pk);
 vi.mock("@/lib/api/client", () => api);
 
@@ -19,35 +29,76 @@ const session: Session = { session_id: "s", nonce: "n", plan: [], traps: [] };
 const fam = { motor: 0, physical: 0, behaviour: 0, env: 0, trap: 0 };
 const r = (decision: FinishResponse["decision"]): FinishResponse => ({ humanness: 0.5, decision, families: fam, reasons: [] });
 
-beforeEach(() => vi.spyOn(console, "warn").mockImplementation(() => {}));
+beforeEach(() => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  for (const f of Object.values(pk)) f.mockReset();
+  api.finishSession.mockReset();
+  pk.passkeysSupported.mockReturnValue(true);
+  pk.savedCredential.mockReturnValue(undefined);
+});
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
+const signInBtn = () => screen.getByTestId("passkey-btn");
+
 describe("PasskeyStep", () => {
-  it("step_up: sign in, remember the credential, /finish again, hand back the new result", async () => {
+  it("step_up → sign in, remember the credential, /finish again; a pass hands back the new result", async () => {
     pk.runPasskey.mockResolvedValue({ ok: true, credential_id: "c1" });
     api.finishSession.mockResolvedValue(r("pass"));
     const onUpdated = vi.fn();
     render(<PasskeyStep session={session} result={r("step_up")} onUpdated={onUpdated} />);
-    fireEvent.click(screen.getByTestId("passkey-btn"));
+    fireEvent.click(signInBtn());
     await waitFor(() => expect(onUpdated).toHaveBeenCalledWith(r("pass")));
     expect(pk.runPasskey).toHaveBeenCalledWith("auth", session);
     expect(pk.saveCredential).toHaveBeenCalledWith("c1");
   });
 
-  it("a cancelled or failed sign-in offers to save a passkey; saving registers it", async () => {
+  it("still step_up after the sign-in (the usual low-risk case): says it worked and doesn't offer the same button again", async () => {
+    pk.runPasskey.mockResolvedValue({ ok: true, credential_id: "c1" });
+    api.finishSession.mockResolvedValue(r("step_up"));
+    const { rerender } = render(<PasskeyStep session={session} result={r("step_up")} onUpdated={vi.fn()} />);
+    fireEvent.click(signInBtn());
+    await screen.findByText(/Passkey confirmed/);
+    rerender(<PasskeyStep session={session} result={r("step_up")} onUpdated={vi.fn()} />);
+    expect(screen.queryByTestId("passkey-btn")).toBeNull();
+  });
+
+  it("a cancelled sign-in can be retried, and offers to save a passkey; saving registers it", async () => {
     pk.runPasskey.mockRejectedValueOnce(new DOMException("cancelled", "NotAllowedError"));
     render(<PasskeyStep session={session} result={r("step_up")} onUpdated={vi.fn()} />);
-    fireEvent.click(screen.getByTestId("passkey-btn"));
-    const save = await screen.findByRole("button", { name: "Save a passkey on this device" });
+    fireEvent.click(signInBtn());
+    await screen.findByText(/didn't go through/);
+    expect(signInBtn().textContent).toContain("Try the passkey again");
     expect(api.finishSession).not.toHaveBeenCalled();
-    pk.runPasskey.mockResolvedValueOnce({ ok: true, credential_id: "c2" });
-    fireEvent.click(save);
+    let resolve!: (v: unknown) => void;
+    pk.runPasskey.mockReturnValueOnce(new Promise((res) => (resolve = res)));
+    fireEvent.click(screen.getByRole("button", { name: "Save a passkey on this device" }));
+    // While registering, the save button shows the wait; the sign-in button doesn't pretend to run.
+    expect(screen.getByRole("button", { name: "Saving your passkey…" })).toBeTruthy();
+    expect(signInBtn().textContent).not.toContain("Waiting");
+    resolve({ ok: true, credential_id: "c2" });
     await screen.findByText(/Passkey saved/);
     expect(pk.runPasskey).toHaveBeenLastCalledWith("register", session);
     expect(pk.saveCredential).toHaveBeenCalledWith("c2");
+  });
+
+  it("/finish failing after a good sign-in: says so and retries /finish only; a 410 goes to the timed-out screen", async () => {
+    pk.runPasskey.mockResolvedValue({ ok: true, credential_id: "c1" });
+    api.finishSession.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(r("pass"));
+    const onUpdated = vi.fn();
+    render(<PasskeyStep session={session} result={r("step_up")} onUpdated={onUpdated} />);
+    fireEvent.click(signInBtn());
+    fireEvent.click(await screen.findByRole("button", { name: "Update my result" }));
+    await waitFor(() => expect(onUpdated).toHaveBeenCalledWith(r("pass")));
+    expect(pk.runPasskey).toHaveBeenCalledTimes(1);
+    cleanup();
+    api.finishSession.mockRejectedValueOnce(new api.ApiError(410));
+    const onExpired = vi.fn();
+    render(<PasskeyStep session={session} result={r("step_up")} onUpdated={vi.fn()} onExpired={onExpired} />);
+    fireEvent.click(signInBtn());
+    await waitFor(() => expect(onExpired).toHaveBeenCalledTimes(1));
   });
 
   it("pass: no sign-in, only an offer to save one when the device has none", () => {

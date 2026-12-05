@@ -2,7 +2,7 @@
 
 import type { CSSProperties } from "react";
 import type { Trap } from "@/lib/api/types";
-import { fieldName, tripTrap } from "@/lib/traps/store";
+import { copyOf, fieldName, tripTrap } from "@/lib/traps/store";
 
 // Agent traps (PROJECT_PLAN §5): ordinary-looking copy people never see. hidden_dom = visually hidden
 // page code with aria-hidden (agents reading the DOM); faint_pixels = very low-contrast text (agents
@@ -45,9 +45,6 @@ const XRAY: CSSProperties = {
   fontSize: 14,
 };
 
-function copyOf(t: Trap): string {
-  return t.text ?? t.label ?? "";
-}
 
 export function TrapLayer({ traps, xray = false }: { traps: Trap[]; xray?: boolean }) {
   if (!traps.length) return null;

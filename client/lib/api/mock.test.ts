@@ -100,3 +100,19 @@ describe("mock pursuit: one stream per session (§3)", () => {
     vi.useRealTimers();
   });
 });
+
+describe("mock passkey sign-in", () => {
+  it("a signed-in complete session passes; a sign-in never hides a skipped test", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const passive = { mouse_event_rate: 0, teleport_ratio: 0, text_without_keys: false, input_mismatch: false, software_renderer: false, botd_bot: false, webdriver: false, virtual_camera: false };
+    const s = await mock.createSession({ trigger: "login", risk: "low", device: "phone" });
+    for (const p of s.plan) await mock.results(s, { nonce: s.nonce, test: p.test, features: { a: 1 }, client_duration_ms: 1 });
+    await mock.signals(s, { nonce: s.nonce, passive, trap_fields: {} });
+    await mock.passkeyVerify(s, "auth", { id: "c" });
+    expect((await mock.finish(s)).decision).toBe("pass");
+
+    const skipped = await mock.createSession({ trigger: "login", risk: "low", device: "phone" });
+    await mock.passkeyVerify(skipped, "auth", { id: "c" });
+    expect((await mock.finish(skipped)).decision).toBe("step_up");
+  });
+});

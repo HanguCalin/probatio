@@ -135,6 +135,18 @@ describe("PlayFlow", () => {
     expect(perms.requestCamera).not.toHaveBeenCalled();
   });
 
+  it("sends the saved passkey's credential_id on POST /sessions, and none when nothing is saved", async () => {
+    localStorage.setItem("probatio.credential_id", "cred-1");
+    render(<PlayFlow />);
+    await startBtn();
+    expect(api.createSession).toHaveBeenLastCalledWith(expect.objectContaining({ credential_id: "cred-1" }));
+    cleanup();
+    localStorage.removeItem("probatio.credential_id");
+    render(<PlayFlow />);
+    await startBtn();
+    expect(api.createSession.mock.lastCall?.[0]).not.toHaveProperty("credential_id");
+  });
+
   it("a fresh session is not renewed on Start", async () => {
     render(<PlayFlow />);
     fireEvent.click(await allowBtn());
