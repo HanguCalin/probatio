@@ -11,6 +11,7 @@ import {
   formatPercent,
   humanFalsePositives,
   latestPerActor,
+  rowsThatFit,
   type CellState,
   type MatrixRow,
 } from "./aggregate";
@@ -68,7 +69,8 @@ export function StageView() {
           <h1 className="text-[48px] leading-[1.05] font-extrabold">Humans vs bots</h1>
           <span className="flex items-center gap-4 text-[28px] font-extrabold">
             Scan to play
-            <Pictogram name="arrow" size={44} />
+            {/* Below xl the QR panel sits under the content, so the arrow points down. */}
+            <Pictogram name="arrow" size={44} className="rotate-90 xl:rotate-0" />
           </span>
         </div>
       </section>
@@ -187,18 +189,18 @@ function AttackMatrix({ rows, loaded }: { rows: MatrixRow[]; loaded: boolean }) 
   return (
     <table className="w-full table-fixed border-collapse text-left">
       <thead>
-        <tr className="border-b-2 border-graphite text-[21px]">
-          <th scope="col" className="w-[13rem] py-2 pr-3 font-semibold">Bot</th>
+        <tr className="border-b-2 border-graphite text-[18px] 2xl:text-[21px]">
+          <th scope="col" className="w-[9rem] py-2 pr-3 font-semibold 2xl:w-[13rem]">Bot</th>
           {FAMILIES.map((f) => (
-            <th key={f} scope="col" className="px-2 py-2 font-semibold">{FAMILY_LABELS[f]}</th>
+            <th key={f} scope="col" className="px-2 py-2 font-semibold break-words">{FAMILY_LABELS[f]}</th>
           ))}
-          <th scope="col" className="w-[6rem] py-2 pl-3 text-right font-semibold">Runs</th>
+          <th scope="col" className="w-[4.5rem] py-2 pl-3 text-right font-semibold 2xl:w-[6rem]">Runs</th>
         </tr>
       </thead>
       <tbody>
         {rows.map((r) => (
           <tr key={r.actor} className="border-b border-rule">
-            <th scope="row" className="py-2 pr-3 text-[26px] font-extrabold">{ACTOR_LABELS[r.actor]}</th>
+            <th scope="row" className="py-2 pr-3 text-[21px] font-extrabold 2xl:text-[26px]">{ACTOR_LABELS[r.actor]}</th>
             {FAMILIES.map((f) => {
               const mean = r.means[f];
               const state = cellState(mean);
@@ -241,34 +243,42 @@ function FalsePositives({ sessions }: { sessions: StageSession[] }) {
 
 const LEADER_ROW_PX = 56;
 
+/** From 2xl up the page is exactly one screen tall (`2xl:h-dvh`), so the leaderboard box has a fixed height. */
+const ONE_SCREEN_LAYOUT = "(min-width: 1536px)";
+
 /**
- * How many fixed-height rows fit in the element (null until measured), so no row is cut in half.
- * The measured element must stay mounted (the empty state renders inside it), or the count goes stale.
+ * Height of the leaderboard box, but only while the layout fixes it (null otherwise: show every row).
+ * Below 2xl the box grows with its content, so measuring it would only feed back into itself.
+ * The measured element stays mounted (the empty state renders inside it).
  */
-function useRowsThatFit(rowPx: number) {
+function useFixedBoxHeight() {
   const ref = useRef<HTMLDivElement>(null);
-  const [rows, setRows] = useState<number | null>(null);
+  const [boxPx, setBoxPx] = useState<number | null>(null);
   useEffect(() => {
     const el = ref.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => {
-      if (el.clientHeight > 0) setRows(Math.max(1, Math.floor((el.clientHeight - 2) / rowPx)));
-    });
+    if (!el || typeof ResizeObserver === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia(ONE_SCREEN_LAYOUT);
+    const measure = () => setBoxPx(mq.matches ? el.clientHeight : null);
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
-    return () => ro.disconnect();
-  }, [rowPx]);
-  return { ref, rows };
+    mq.addEventListener("change", measure);
+    return () => {
+      ro.disconnect();
+      mq.removeEventListener("change", measure);
+    };
+  }, []);
+  return { ref, boxPx };
 }
 
 function Leaderboard({ entries, loaded }: { entries: LeaderboardEntry[]; loaded: boolean }) {
-  const { ref, rows } = useRowsThatFit(LEADER_ROW_PX);
+  const { ref, boxPx } = useFixedBoxHeight();
   return (
     <div ref={ref} className="h-full">
     {loaded && entries.length === 0 ? (
       <p className="text-[26px]">Nobody on the board yet.</p>
     ) : (
     <ol className="border-t-2 border-graphite">
-      {entries.slice(0, rows ?? entries.length).map((e, i) => (
+      {entries.slice(0, rowsThatFit(entries.length, boxPx, LEADER_ROW_PX)).map((e, i) => (
         <li key={`${i}-${e.nickname}`} className="grid h-14 grid-cols-[2.5rem_1fr_auto_4.5rem] items-center gap-3 border-b border-rule">
           <span className="on-graphite grid size-10 place-items-center rounded-md bg-graphite text-[21px] font-extrabold text-sign tabular-nums">
             {i + 1}

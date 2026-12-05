@@ -6,15 +6,22 @@ export const SESSION_LIFETIME_MS = 15 * 60 * 1000;
 /** The laptop polls the customer's session every second (contracts §6 step 5). */
 export const CUSTOMER_POLL_MS = 1000;
 
-const ACTORS: readonly Actor[] = ["human", "browser_use", "smart_bot", "replay"];
+/** Session A is always driven by a bot, so only bot actors are accepted for it. */
+const BANK_ACTORS: readonly Actor[] = ["browser_use", "smart_bot", "replay"];
 
 /**
- * `actor` for the agent's session from /bank's own query string (contracts §7): only a valid value,
- * and no default, so a rehearsal without `?actor=` adds nothing to /stage.
+ * `actor` for the agent's session from /bank's own query string (contracts §7): only a bot actor,
+ * and no default, so a rehearsal adds nothing to /stage and `?actor=human` can't add a fake human
+ * false positive there.
  */
 export function parseBankActor(search: string): Actor | undefined {
   const a = new URLSearchParams(search).get("actor");
-  return ACTORS.includes(a as Actor) ? (a as Actor) : undefined;
+  return BANK_ACTORS.includes(a as Actor) ? (a as Actor) : undefined;
+}
+
+/** The server doesn't know session B or its nonce (404 / 403): polling can never succeed. */
+export function isLostSessionStatus(status: number): boolean {
+  return status === 403 || status === 404;
 }
 
 /** The QR link that hands session B to the customer's phone (contracts §6 step 3). */
@@ -23,8 +30,11 @@ export function customerLink(origin: string, b: Pick<Session, "session_id" | "no
   return `${origin}/play?${q.toString()}`;
 }
 
-/** `waiting` keeps polling (open, or finished with step_up); every other value stops it. */
-export type CustomerOutcome = "waiting" | "pass" | "escalate" | "expired" | "timeout";
+/**
+ * `waiting` keeps polling (open, or finished with step_up); every other value stops it. `lost` is set
+ * by the page when the poll answers 403 or 404 (see isLostSessionStatus), never by customerOutcome.
+ */
+export type CustomerOutcome = "waiting" | "pass" | "escalate" | "expired" | "timeout" | "lost";
 
 /**
  * Stop rule for polling session B (contracts §6 step 5): stop on decision `pass` (payment goes

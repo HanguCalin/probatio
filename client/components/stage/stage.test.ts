@@ -6,6 +6,7 @@ import {
   formatPercent,
   humanFalsePositives,
   latestPerActor,
+  rowsThatFit,
 } from "./aggregate";
 import {
   axisAngle,
@@ -181,5 +182,19 @@ describe("qrPath", () => {
     // The top-left finder pattern: its corner module is dark, the module just inside its ring is light.
     expect(d.startsWith("M0 0h1v1h-1z")).toBe(true);
     expect(d).not.toContain("M1 1h1");
+  });
+});
+
+describe("rowsThatFit", () => {
+  it("shows every row when the layout doesn't fix the height, or before layout", () => {
+    expect(rowsThatFit(20, null, 56)).toBe(20);
+    expect(rowsThatFit(20, 0, 56)).toBe(20);
+  });
+
+  it("cuts to whole rows (2px for the top rule), at least one, at most all", () => {
+    expect(rowsThatFit(20, 2 + 56 * 5, 56)).toBe(5);
+    expect(rowsThatFit(20, 2 + 56 * 5 - 1, 56)).toBe(4);
+    expect(rowsThatFit(20, 30, 56)).toBe(1);
+    expect(rowsThatFit(3, 2000, 56)).toBe(3);
   });
 });

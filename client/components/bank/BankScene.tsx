@@ -11,6 +11,7 @@ import {
   CUSTOMER_POLL_MS,
   customerLink,
   customerOutcome,
+  isLostSessionStatus,
   parseBankActor,
   type CustomerOutcome,
   type TypedFields,
@@ -92,6 +93,7 @@ export function BankScene() {
     const typed: TypedFields = { "amount-input": text("amount-input"), "iban-input": text("iban-input"), "ref-input": text("ref-input") };
     const trapFields = buildTrapFields(readTrips(fd, scene.a.traps, clicked.current), typed);
     const gen = generation.current;
+    setNotice(null);
     setPhase({ kind: "form", submitting: true, failed: false });
     try {
       await postSignals(scene.a, passiveFeatures(), trapFields);
@@ -119,6 +121,11 @@ export function BankScene() {
         last = await getSessionStatus(scene.b);
       } catch (err) {
         console.error(err);
+        if (!alive) return;
+        if (err instanceof ApiError && isLostSessionStatus(err.status)) {
+          setCustomer({ status: last, outcome: "lost", reconnecting: false }); // no retry can fix this
+          return;
+        }
         reconnecting = true; // keep the last answer; the laptop timer still runs
       }
       if (!alive) return;
@@ -317,6 +324,7 @@ const OUTCOME_TEXT: Record<Exclude<CustomerOutcome, "waiting">, string> = {
   escalate: "We couldn't confirm it was you, so the payment was not sent.",
   expired: "The confirmation timed out, so the payment was not sent.",
   timeout: "The confirmation timed out, so the payment was not sent.",
+  lost: "The bank lost track of the confirmation, so the payment was not sent.",
 };
 
 function CustomerStep({

@@ -80,3 +80,12 @@ export function formatPercent(v: number | null | undefined): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return "–";
   return `${Math.round(Math.min(1, Math.max(0, v)) * 100)}%`;
 }
+
+/**
+ * How many fixed-height rows to show in a box so none is cut in half. `boxPx` null (the layout
+ * doesn't fix the box height) or not positive (not laid out yet): show them all. At least one row.
+ */
+export function rowsThatFit(total: number, boxPx: number | null, rowPx: number): number {
+  if (boxPx === null || !(boxPx > 0) || !(rowPx > 0)) return total;
+  return Math.min(total, Math.max(1, Math.floor((boxPx - 2) / rowPx)));
+}

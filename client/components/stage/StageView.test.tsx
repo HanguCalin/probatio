@@ -62,4 +62,53 @@ describe("StageView", () => {
     expect(api.getStage).toHaveBeenCalledTimes(3);
     expect(screen.queryByText("Reconnecting…")).toBeNull();
   });
+
+  it("stops polling when the page goes away", async () => {
+    api.getStage.mockResolvedValue({ sessions: [] });
+    api.getLeaderboard.mockResolvedValue([]);
+    render(<StageView />);
+    await flush();
+    cleanup();
+    await act(async () => vi.advanceTimersByTime(30000));
+    expect(api.getStage).toHaveBeenCalledTimes(1);
+  });
+
+  describe("leaderboard rows", () => {
+    const entries = Array.from({ length: 8 }, (_, i) => ({ nickname: `Player-${i + 1}`, humanness: 0.5, actor: "human" }));
+    let boxPx = 0;
+    let wide = false;
+    beforeEach(() => {
+      api.getStage.mockResolvedValue({ sessions: [] });
+      api.getLeaderboard.mockResolvedValue(entries);
+      vi.stubGlobal("matchMedia", (q: string) => ({ matches: wide && q.includes("1536"), addEventListener() {}, removeEventListener() {} }));
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          constructor(private cb: () => void) {}
+          observe() {
+            this.cb();
+          }
+          disconnect() {}
+        },
+      );
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => boxPx);
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("shows every row below 2xl, where the box grows with its content (even if it measures small)", async () => {
+      wide = false;
+      boxPx = 58; // what a one-row box measures: must not feed back into a one-row cut
+      render(<StageView />);
+      await flush();
+      expect(screen.getAllByText(/^Player-\d$/)).toHaveLength(8);
+    });
+
+    it("cuts to whole rows that fit when the one-screen layout fixes the height", async () => {
+      wide = true;
+      boxPx = 2 + 56 * 3 + 30; // three rows and a bit
+      render(<StageView />);
+      await flush();
+      expect(screen.getAllByText(/^Player-\d$/).map((e) => e.textContent)).toEqual(["Player-1", "Player-2", "Player-3"]);
+    });
+  });
 });

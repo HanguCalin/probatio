@@ -75,8 +75,8 @@ describe("BankScene", () => {
     expect(api.createSession).toHaveBeenCalledWith({ trigger: "agent", risk: "high", device: "phone" });
   });
 
-  it("sends no actor without ?actor= (or with an invalid one)", async () => {
-    window.history.replaceState(null, "", "/bank?actor=robot");
+  it.each(["/bank?actor=robot", "/bank?actor=human", "/bank"])("sends no actor for %s", async (url) => {
+    window.history.replaceState(null, "", url);
     await startAndFill();
     expect(api.createSession.mock.calls.map((c) => c[0])).toEqual([
       { trigger: "agent", risk: "high", device: "laptop" },
@@ -185,5 +185,53 @@ describe("BankScene", () => {
     expect(screen.getByRole("alert").textContent).toMatch(/send it again/);
     expect((screen.getByTestId("amount-input") as HTMLInputElement).value).toBe("4900");
     expect(api.createSession).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([403, 404])("stops polling on a %i from B's status and offers Start again", async (code) => {
+    await startAndFill();
+    api.getSessionStatus.mockRejectedValue(new api.ApiError(code));
+    fireEvent.click(screen.getByTestId("submit-btn"));
+    await flush();
+    expect(screen.getByText(/lost track of the confirmation/)).toBeTruthy();
+    expect(screen.queryByText("Reconnecting…")).toBeNull();
+    expect(api.getSessionStatus).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTime(10000));
+    expect(api.getSessionStatus).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Start again" })).toBeTruthy();
+  });
+
+  it("stops polling B when the page goes away", async () => {
+    await startAndFill();
+    fireEvent.click(screen.getByTestId("submit-btn"));
+    await flush();
+    const calls = api.getSessionStatus.mock.calls.length;
+    cleanup();
+    await act(async () => vi.advanceTimersByTime(10000));
+    expect(api.getSessionStatus.mock.calls.length).toBe(calls);
+  });
+
+  it("clears the expiry notice once the new form is submitted", async () => {
+    await startAndFill();
+    api.postSignals.mockRejectedValueOnce(new api.ApiError(410));
+    fireEvent.click(screen.getByTestId("submit-btn"));
+    await flush();
+    expect(screen.getByText(/timed out, so it was set up again/)).toBeTruthy();
+    fireEvent.click(screen.getByTestId("submit-btn"));
+    await flush();
+    expect(screen.queryByText(/timed out, so it was set up again/)).toBeNull();
+  });
+
+  it("keeps the traps hidden from screen readers and out of the tab order", async () => {
+    await startAndFill();
+    const ghost = document.querySelector<HTMLInputElement>('input[name="ghost_note"]')!;
+    const decoy = screen.getByText("Skip animation →");
+    const box = ghost.closest("[aria-hidden]")!;
+    expect(box.getAttribute("aria-hidden")).toBe("true");
+    expect(box.contains(decoy)).toBe(true);
+    expect(box.textContent).toContain("start with RX-7Q4K");
+    expect(box.className).toContain("sr-only");
+    expect(ghost.tabIndex).toBe(-1);
+    expect(decoy.tabIndex).toBe(-1);
+    expect(ghost.getAttribute("autocomplete")).toBe("off");
   });
 });

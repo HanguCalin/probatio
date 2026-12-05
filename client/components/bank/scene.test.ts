@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { buildTrapFields, customerLink, customerOutcome, parseBankActor, SESSION_LIFETIME_MS } from "./scene";
+import { buildTrapFields, customerLink, customerOutcome, isLostSessionStatus, parseBankActor, SESSION_LIFETIME_MS } from "./scene";
 
 describe("parseBankActor", () => {
-  it("takes a valid actor from the query string", () => {
+  it("takes a bot actor from the query string", () => {
     expect(parseBankActor("?actor=browser_use")).toBe("browser_use");
     expect(parseBankActor("?x=1&actor=replay")).toBe("replay");
-    expect(parseBankActor("actor=human")).toBe("human");
+    expect(parseBankActor("actor=smart_bot")).toBe("smart_bot");
+  });
+
+  it("refuses human: session A is never a person, and it would add a fake human false positive", () => {
+    expect(parseBankActor("?actor=human")).toBeUndefined();
   });
 
   it("has no default and ignores unknown values", () => {
@@ -87,5 +91,13 @@ describe("readTrips (trap stub)", () => {
     fd.set("ghost_memo", "  ");
     expect(readTrips(fd, traps, new Set(["shortcut_skip"]))).toEqual({ ghost_note: "thanks", shortcut_skip: true });
     expect(readTrips(new FormData(), traps, new Set())).toEqual({});
+  });
+});
+
+describe("isLostSessionStatus", () => {
+  it("is true only for 403 (wrong nonce) and 404 (unknown session)", () => {
+    expect(isLostSessionStatus(403)).toBe(true);
+    expect(isLostSessionStatus(404)).toBe(true);
+    for (const code of [400, 409, 410, 422, 500, 502]) expect(isLostSessionStatus(code)).toBe(false);
   });
 });
