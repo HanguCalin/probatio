@@ -5,6 +5,8 @@ Endpoints and shapes: [`contracts/README.md`](../contracts/README.md) §1.
 
 ## Setup (Windows, from `server/`)
 
+Use **Python 3.12**. On 3.13+ everything installs except `pgserver` (embedded Postgres): the database tests then skip and `devdb.py` won't run. With several Pythons installed: `py -3.12 -m venv .venv`.
+
 ```sh
 python -m venv .venv
 .venv\Scripts\activate            # Git Bash: source .venv/Scripts/activate

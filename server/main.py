@@ -68,8 +68,9 @@ def create_app(cfg: Settings | None = None, store: Store | None = None) -> FastA
                        cfg: Settings = Depends(get_cfg)) -> CreateSessionResponse:
         rng = random.SystemRandom()
         returning = False
-        if body.credential_id and store.get_device(body.credential_id):
-            returning = good_history(store.device_history(body.credential_id))
+        claimed = body.credential_id if body.credential_id and store.get_device(body.credential_id) else None
+        if claimed:
+            returning = good_history(store.device_history(claimed))
         plan = make_plan(rng, returning_device=returning)
         traps = draw_traps(rng)
         sid = uuid.uuid4()
@@ -82,7 +83,7 @@ def create_app(cfg: Settings | None = None, store: Store | None = None) -> FastA
             plan=[s.model_dump() for s in plan],
             traps=[t.model_dump(exclude_none=True) for t in traps],
             actor=body.actor if cfg.calibration_mode else None,
-            claimed_credential_id=body.credential_id,
+            claimed_credential_id=claimed,  # unknown/stale ids are ignored, never a lock-out
             returning_device=returning,
             requires_passkey=returning,
         )
@@ -119,7 +120,9 @@ def create_app(cfg: Settings | None = None, store: Store | None = None) -> FastA
             passive=rec.passive or {},
             trap_fields=rec.trap_fields,
             traps=[Trap.model_validate(t) for t in rec.traps],
-            passkey_signed_in=rec.passkey_signed_in,
+            # A claimed device must be the one that signed in; otherwise any earlier passkey would do.
+            passkey_signed_in=rec.passkey_signed_in
+            and (rec.claimed_credential_id is None or rec.credential_id == rec.claimed_credential_id),
             returning_verified=rec.returning_device and rec.passkey_signed_in
             and rec.credential_id == rec.claimed_credential_id,
             requires_passkey=rec.requires_passkey,

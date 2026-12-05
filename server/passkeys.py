@@ -55,7 +55,7 @@ def register_options(body: CeremonyStart, store: Store = Depends(get_store), cfg
         user_id=uuid.UUID(rec.id).bytes,
         authenticator_selection=AuthenticatorSelectionCriteria(
             resident_key=ResidentKeyRequirement.PREFERRED,
-            user_verification=UserVerificationRequirement.PREFERRED,
+            user_verification=UserVerificationRequirement.REQUIRED,
         ),
     )
     store.set_challenge(rec.id, opts.challenge, "register")
@@ -71,6 +71,7 @@ def register_verify(body: CeremonyFinish, store: Store = Depends(get_store), cfg
         v = verify_registration_response(
             credential=body.credential, expected_challenge=rec.passkey_challenge,
             expected_rp_id=cfg.webauthn_rp_id, expected_origin=_origins(cfg),
+            require_user_verification=True,  # PIN or biometric, not just a touch
         )
     except Exception as e:  # py_webauthn raises several exception types for bad input
         raise HTTPException(400, f"registration failed: {e}")
@@ -91,7 +92,7 @@ def auth_options(body: CeremonyStart, store: Store = Depends(get_store), cfg: Se
         allow = [PublicKeyCredentialDescriptor(id=base64url_to_bytes(rec.claimed_credential_id))]
     opts = generate_authentication_options(
         rp_id=cfg.webauthn_rp_id, allow_credentials=allow,
-        user_verification=UserVerificationRequirement.PREFERRED,
+        user_verification=UserVerificationRequirement.REQUIRED,
     )
     store.set_challenge(rec.id, opts.challenge, "auth")
     return options_to_json_dict(opts)
@@ -111,6 +112,7 @@ def auth_verify(body: CeremonyFinish, store: Store = Depends(get_store), cfg: Se
             credential=body.credential, expected_challenge=rec.passkey_challenge,
             expected_rp_id=cfg.webauthn_rp_id, expected_origin=_origins(cfg),
             credential_public_key=dev.public_key, credential_current_sign_count=dev.sign_count,
+            require_user_verification=True,
         )
     except Exception as e:
         raise HTTPException(400, f"sign-in failed: {e}")

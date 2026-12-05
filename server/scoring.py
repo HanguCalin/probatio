@@ -260,16 +260,21 @@ def score(inp: ScoreInput) -> ScoreOutput:
     missing = [t for t in inp.planned_tests if t not in done]
     trap_hit = fams["trap"] < 0
     decision: Decision
-    if missing:  # declined/skipped tests always route to the fallback floor (AGENTS.md §8)
+    # Automation flags are facts, not weights: they escalate whatever calibration does to the numbers.
+    # A copied canary does NOT escalate: a human using an AI assistant trips it too (PLAN §5: human step-up).
+    automation = inp.passive.get("webdriver") is True or inp.passive.get("botd_bot") is True
+    if automation or (humanness < ESCALATE_BELOW and not missing):
+        decision = "escalate"
+        reasons.append("Strong non-human evidence: escalated for review")
+        if missing:
+            reasons.append("Tests not completed: " + ", ".join(TEST_LABEL[t] for t in missing))
+    elif missing:  # declined/skipped tests route to the fallback floor (AGENTS.md §8)
         decision = "step_up"
         names = ", ".join(TEST_LABEL[t] for t in missing)
         if inp.passkey_signed_in:
             reasons.append(f"Tests not completed ({names}): passkey confirmed, lower limit applies")
         else:
             reasons.append(f"Tests not completed ({names}): fallback floor, passkey and a lower limit")
-    elif humanness < ESCALATE_BELOW:
-        decision = "escalate"
-        reasons.append("Strong non-human evidence: escalated for review")
     elif inp.requires_passkey and not inp.returning_verified:
         decision = "step_up"
         reasons.append("Shortened check for a returning device needs the passkey")

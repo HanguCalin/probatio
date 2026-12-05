@@ -105,3 +105,46 @@ def test_same_session_register_then_sign_in_is_not_enough_for_high_risk(client):
     assert ceremony(client, s, "register", auth).status_code == 200
     assert ceremony(client, s, "auth", auth).status_code == 200
     assert play(client, s, HUMAN, HUMAN_PASSIVE)["decision"] == "step_up"
+
+
+def test_touch_only_key_without_pin_or_biometric_rejected(client):
+    s = new_session(client)
+    assert ceremony(client, s, "register", SoftAuthenticator(uv=False)).status_code == 400
+    opts = client.post("/passkeys/register/options", json={"session_id": s["session_id"], "nonce": s["nonce"]}).json()
+    assert opts["authenticatorSelection"]["userVerification"] == "required"
+
+
+def test_high_risk_needs_the_claimed_devices_own_passkey(client):
+    mine, other = SoftAuthenticator(), SoftAuthenticator()
+    for a in (mine, other):  # registered earlier, no finished history: full plan, no returning-device rule
+        assert ceremony(client, new_session(client), "register", a).status_code == 200
+    # Claims `mine` but signs in with `other`: not good enough for a high-risk action.
+    s = client.post("/sessions", json={"trigger": "agent", "risk": "high", "credential_id": mine.credential_id}).json()
+    ids = {"session_id": s["session_id"], "nonce": s["nonce"]}
+    cred = other.get(client.post("/passkeys/auth/options", json=ids).json())
+    assert client.post("/passkeys/auth/verify", json={**ids, "credential": cred}).status_code == 200
+    assert play(client, s, HUMAN, HUMAN_PASSIVE)["decision"] == "step_up"
+    assert len(s["plan"]) == 4
+    # Control: signing in with the claimed device itself passes.
+    s2 = client.post("/sessions", json={"trigger": "agent", "risk": "high", "credential_id": mine.credential_id}).json()
+    assert ceremony(client, s2, "auth", mine).status_code == 200
+    assert play(client, s2, HUMAN, HUMAN_PASSIVE)["decision"] == "pass"
+
+
+def test_sign_in_without_user_verification_rejected(client):
+    auth = SoftAuthenticator()
+    assert ceremony(client, new_session(client), "register", auth).status_code == 200
+    s = new_session(client)
+    opts = client.post("/passkeys/auth/options", json={"session_id": s["session_id"], "nonce": s["nonce"]}).json()
+    assert opts["userVerification"] == "required"
+    auth.uv = False
+    assert ceremony(client, s, "auth", auth).status_code == 400
+
+
+def test_unknown_claimed_device_does_not_lock_out_a_real_passkey(client):
+    auth = SoftAuthenticator()
+    assert ceremony(client, new_session(client), "register", auth).status_code == 200
+    for stale in ("stale-or-unknown", ""):
+        s = client.post("/sessions", json={"trigger": "agent", "risk": "high", "credential_id": stale}).json()
+        assert ceremony(client, s, "auth", auth).status_code == 200
+        assert play(client, s, HUMAN, HUMAN_PASSIVE)["decision"] == "pass"

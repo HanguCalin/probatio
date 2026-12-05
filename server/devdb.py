@@ -17,7 +17,11 @@ from pathlib import Path
 
 warnings.filterwarnings("ignore", message="Using `httpx` with `starlette.testclient`")
 
-import pgserver  # noqa: E402
+try:
+    import pgserver  # noqa: E402
+except ImportError:
+    raise SystemExit("devdb.py needs pgserver, which only installs on Python 3.12 or older. "
+                     "Use a Python 3.12 venv (see server/README.md), or point DATABASE_URL at Neon.")
 import uvicorn
 from fastapi.testclient import TestClient
 

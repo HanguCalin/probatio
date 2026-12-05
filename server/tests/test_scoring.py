@@ -141,3 +141,28 @@ def test_floor_reason_shows_the_passkey_was_done():
     out = run({}, HUMAN_PASSIVE, passkey_signed_in=True)
     assert out.decision == "step_up"
     assert any("passkey confirmed, lower limit applies" in r for r in out.reasons)
+
+
+def test_automation_flags_always_escalate():
+    # Skipped tests + webdriver: escalated, and the reasons still name the skipped tests.
+    out = run({}, BOT_PASSIVE)
+    assert out.decision == "escalate" and any("Tests not completed" in r for r in out.reasons)
+    # Even when a positive family lifts the score over the 0.30 line.
+    assert run({"pursuit": HUMAN["pursuit"]}, {**HUMAN_PASSIVE, "webdriver": True}).decision == "escalate"
+    # Even with all four tests faked well.
+    assert run(HUMAN, {**HUMAN_PASSIVE, "botd_bot": True}).decision == "escalate"
+
+
+def test_automation_escalation_survives_calibration(monkeypatch):
+    import scoring
+    from dataclasses import replace
+    env = [replace(r, bad=-0.5) for r in scoring.PASSIVE_RULES["env"]]
+    monkeypatch.setitem(scoring.PASSIVE_RULES, "env", env)
+    assert run(HUMAN, {**HUMAN_PASSIVE, "webdriver": True}).decision == "escalate"
+
+
+def test_canary_with_skipped_tests_is_a_human_step_up_not_escalation():
+    # PLAN §5: a human with an AI assistant trips the canary too, so it routes to the human step-up.
+    out = run({}, AGENT_PASSIVE, trap_fields={"ref-input": "RX-7Q4K"})
+    assert out.families["trap"] == -2.0
+    assert out.decision == "step_up"
