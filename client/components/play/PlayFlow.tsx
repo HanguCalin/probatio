@@ -4,12 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import { TEST_COMPONENTS } from "@/components/tests/registry";
 import { completeFeatures, FEATURE_KEYS, type TestProps, type TestResult } from "@/components/tests/types";
 import { ResultScreen } from "@/components/result/ResultScreen";
+import { resetTraps, setActiveTraps } from "@/lib/traps/store";
+import { TrapLayer } from "@/components/traps/TrapLayer";
+import { useXray } from "@/components/traps/useXray";
+import { resetPassive, setCameraLabel, startPassive } from "@/lib/passive";
 import { ApiError, createSession, isMock, postResults, warmUp } from "@/lib/api/client";
 import { setMockOnly } from "@/lib/api/mock";
 import { isTestId } from "@/lib/api/plans";
 import type { Actor, CreateSessionBody, Device, PlanItem, Session, TestId } from "@/lib/api/types";
 import { hasAsked, nextOpen, outcomeOf, type FlowState, type Need, type Outcome } from "@/lib/flow";
-import { cameraUnavailableReason, detectDevice, requestCamera, requestMotion, type Access } from "@/lib/permissions";
+import { cameraUnavailableReason, detectDevice, openedCameraLabel, requestCamera, requestMotion, type Access } from "@/lib/permissions";
 import { Pictogram, type PictogramName } from "./Pictogram";
 
 /** The server expires sessions after 15 min (server/config.py); renew one older than this on Start. */
@@ -78,6 +82,8 @@ export function PlayFlow() {
   const [step, setStep] = useState(0); // 0 = access gate, 1..n = tests, n+1 = done
   const [camera, setCamera] = useState<Access>("idle");
   const [motion, setMotion] = useState<Access>("idle");
+  // Start (start-btn) and the permission tap (sensors-allow-btn) are two taps (contracts §4).
+  const [ready, setReady] = useState(false);
   const [outcomes, setOutcomes] = useState<Record<number, Outcome>>({});
   const [run, setRun] = useState(0);
   const [posting, setPosting] = useState(false);
@@ -88,6 +94,19 @@ export function PlayFlow() {
   const handledSteps = useRef(new Set<string>());
   const slotRef = useRef<HTMLDivElement>(null);
   const [reducedMotion, setReducedMotion] = useState(false);
+  const xray = useXray();
+
+  // The passive layer listens for the whole page life (PROJECT_PLAN §5).
+  useEffect(() => {
+    startPassive();
+  }, []);
+
+  // Each session has its own traps and canaries: start their record clean.
+  useEffect(() => {
+    resetTraps();
+    resetPassive();
+    if (session) setActiveTraps(session.traps);
+  }, [session]);
 
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return;
@@ -130,7 +149,7 @@ export function PlayFlow() {
   // When the buttons swap (Start → access result → tests), the focused button unmounts and focus would
   // fall back to <body>. Hand it to the new first button, but never steal focus the user put elsewhere.
   const actionsRef = useRef<HTMLDivElement>(null);
-  const viewKey = `${session?.session_id}:${step}:${hasAsked({ camera })}`;
+  const viewKey = `${session?.session_id}:${step}:${ready}:${hasAsked({ camera })}`;
   const lastViewKey = useRef(viewKey);
   useEffect(() => {
     if (lastViewKey.current === viewKey) return;
@@ -150,7 +169,9 @@ export function PlayFlow() {
     setStep(0);
     setCamera("idle");
     setMotion("idle");
+    setReady(false);
     setOutcomes({});
+    setCameraLabel(undefined); // a new session reports only a camera it opens itself
   }
 
   function retry() {
@@ -234,6 +255,7 @@ export function PlayFlow() {
     }
     setCamera(c);
     setMotion(m);
+    if (c === "granted") setCameraLabel(openedCameraLabel());
   };
 
   function advance(outcome: Outcome) {
@@ -325,6 +347,12 @@ export function PlayFlow() {
 
         <GateList gates={gates} step={step} outcomeOf={(i) => outcomeOf(flow, i)} />
 
+        {/* Below the gate list, out of the reading flow (X-ray shows it plainly). */}
+        <div className="mt-3">
+          {/* Keyed by session: a renewed session's ghost field starts empty, matching the reset store. */}
+          <TrapLayer key={session.session_id} traps={session.traps} xray={xray} />
+        </div>
+
         {step === 0 && !asked && (
           <>
             <PrivacyPanel device={device} />
@@ -333,10 +361,23 @@ export function PlayFlow() {
         )}
 
         <div ref={actionsRef} className="sticky bottom-0 -mx-5 mt-auto border-t-2 border-graphite bg-floor px-5 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] lg:static lg:mx-0 lg:mt-6 lg:border-0 lg:px-0 lg:pt-0">
-          {step === 0 && !asked && (
+          {step === 0 && !asked && !ready && (
             <>
-              <PrimaryButton testId="start-btn" onClick={askAccess} busy={camera === "asking"}>
-                {camera === "asking" ? "Waiting for your browser…" : "Start the check"}
+              <PrimaryButton testId="start-btn" onClick={() => setReady(true)}>
+                Start the check
+              </PrimaryButton>
+              <p className="mt-3 text-center text-[15px]">You can skip any test you can&apos;t do.</p>
+            </>
+          )}
+
+          {step === 0 && !asked && ready && (
+            <>
+              <PrimaryButton testId="sensors-allow-btn" onClick={askAccess} busy={camera === "asking"}>
+                {camera === "asking"
+                  ? "Waiting for your browser…"
+                  : device === "phone"
+                    ? "Allow camera and motion"
+                    : "Allow the camera"}
               </PrimaryButton>
               <p className="mt-3 text-center text-[15px]">You can skip any test you can&apos;t do.</p>
             </>

@@ -24,11 +24,20 @@ const api = vi.hoisted(() => ({
 }));
 api.ApiError = FakeApiError;
 vi.mock("@/lib/api/client", () => api);
+const passive = vi.hoisted(() => ({
+  startPassive: vi.fn(),
+  resetPassive: vi.fn(),
+  setCameraLabel: vi.fn(),
+  passiveFeatures: vi.fn(() => ({})),
+  trapFields: vi.fn(() => ({})),
+}));
+vi.mock("@/lib/passive", () => passive);
 vi.mock("@/lib/permissions", () => ({
   detectDevice: () => "laptop",
   requestCamera: () => Promise.resolve("granted"),
   requestMotion: () => Promise.resolve("unavailable"),
   cameraUnavailableReason: () => "no_camera",
+  openedCameraLabel: () => undefined,
 }));
 
 const GOOD = { lag_ms: 180, overshoot: 0.1, corrections: 12, err_var: 0.3 };
@@ -62,6 +71,7 @@ const finish = { humanness: 0.93, decision: "pass", families: { motor: 1.6, phys
 async function toFirstTest() {
   render(<PlayFlow />);
   fireEvent.click(await screen.findByTestId("start-btn"));
+  fireEvent.click(await screen.findByTestId("sensors-allow-btn"));
   fireEvent.click(await screen.findByTestId("test-next-btn"));
   await screen.findByText("stub-complete");
 }

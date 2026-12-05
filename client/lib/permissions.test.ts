@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cameraUnavailableReason, requestCamera, requestMotion } from "./permissions";
+import { cameraUnavailableReason, openedCameraLabel, requestCamera, requestMotion } from "./permissions";
 
 // Node has no browser: give each test a minimal `window` that is a real EventTarget with timers.
 type FakeWindow = EventTarget & Record<string, unknown>;
@@ -119,11 +119,16 @@ describe("requestCamera", () => {
 
   it("granted: asks for the front camera without audio and closes the stream at once", async () => {
     const stop = vi.fn();
-    const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [{ stop }, { stop }] });
+    const getUserMedia = vi.fn().mockResolvedValue({
+      getTracks: () => [{ stop }, { stop }],
+      getVideoTracks: () => [{ label: "FaceTime HD Camera" }],
+    });
     withCamera(getUserMedia);
     await expect(requestCamera()).resolves.toBe("granted");
     expect(getUserMedia).toHaveBeenCalledWith({ video: { facingMode: "user" }, audio: false });
     expect(stop).toHaveBeenCalledTimes(2);
+    // Only the opened camera's label is kept for the virtual-camera check, not every device's.
+    expect(openedCameraLabel()).toBe("FaceTime HD Camera");
   });
 
   it.each([
