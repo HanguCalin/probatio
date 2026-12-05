@@ -34,4 +34,4 @@ cd analysis && python3 -m venv .venv && .venv/bin/pip install -r requirements.tx
 .venv/bin/jupyter lab calibration.ipynb
 ```
 
-Set `USE_SYNTHETIC = False` once there are real captures; set `USE_NEON = True` once Matei's tables exist (the SQL is in one cell; confirm the schema with him). **Never ship weights computed from synthetic data alone.**
+Put attack runs (lists of `{name, test, features}`, e.g. `smart_bot.py --out`) in `analysis/data/bots/`. `USE_SYNTHETIC = False` drops synthetic humans; `USE_SYNTHETIC_BOTS` adds synthetic bots only for tests no measured bot has played. Set `USE_NEON = True` once Matei's tables exist (the SQL is in one cell; confirm the schema with him). **Never ship weights computed from synthetic data alone.**
