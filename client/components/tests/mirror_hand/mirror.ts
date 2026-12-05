@@ -4,6 +4,8 @@
  *
  * Units: everything lives in a PATH_SIZE × PATH_SIZE square (the tracing area, scaled to its
  * on-screen width). Times are ms on the test clock (0 = Start).
+ * `path` and `cursor` share this one 256-unit space scaled to mirror-area (contracts §2 says "px
+ * within mirror-area"; mirrorHand.js is scale-free, and this data never leaves the device).
  */
 
 export type Point = { x: number; y: number };

@@ -42,9 +42,12 @@ export default function Test({ params, reducedMotion, onComplete, onSkip }: Test
   const cursorRef = useRef<SVGCircleElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const run = useRef({ t0: 0, pos: { x: 0, y: 0 } as Point, samples: [] as CursorSample[], finished: false });
+  // Latest props for the running loop, so a prop change never tears the run down mid-test.
   const callbacks = useRef({ onComplete, onSkip });
+  const reduced = useRef(reducedMotion);
   useEffect(() => {
     callbacks.current = { onComplete, onSkip };
+    reduced.current = reducedMotion;
   });
 
   // While running: hand movements → displayed cursor, the time bar, and the end of the test.
@@ -122,7 +125,7 @@ export default function Test({ params, reducedMotion, onComplete, onSkip }: Test
         setSecondsLeft(seconds);
       }
       // Reduced motion: the bar steps once a second instead of gliding.
-      const share = reducedMotion ? (seconds * 1000) / TOTAL_MS : left / TOTAL_MS;
+      const share = reduced.current ? (seconds * 1000) / TOTAL_MS : left / TOTAL_MS;
       if (barRef.current) barRef.current.style.width = `${(share * 100).toFixed(2)}%`;
       raf = requestAnimationFrame(frame);
     };
@@ -142,7 +145,7 @@ export default function Test({ params, reducedMotion, onComplete, onSkip }: Test
       window.clearTimeout(timer);
       releaseLock(area);
     };
-  }, [stage, angle, path, reducedMotion]);
+  }, [stage, angle, path]);
 
   const start = () => {
     const area = areaRef.current;
