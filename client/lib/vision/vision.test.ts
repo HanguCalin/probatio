@@ -1,8 +1,22 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { boxOf, coverage, inBox, intersectionArea } from "./geometry";
 import { TASKS_VISION_VERSION, WASM_BASE, withTimeout } from "./mediapipe";
+
+// The real package needs WASM: a fake that records the options and fails on demand.
+const mp = vi.hoisted(() => ({
+  gpuFails: false,
+  forVisionTasks: vi.fn(async () => ({ fileset: true })),
+  createFromOptions: vi.fn(async (_fs: unknown, opts: { baseOptions: { delegate: string } }) => {
+    if (opts.baseOptions.delegate === "GPU" && mp.gpuFails) throw new Error("no GPU");
+    return { delegate: opts.baseOptions.delegate };
+  }),
+}));
+vi.mock("@mediapipe/tasks-vision", () => ({
+  FilesetResolver: { forVisionTasks: mp.forVisionTasks },
+  FaceDetector: { createFromOptions: mp.createFromOptions },
+}));
 
 describe("geometry", () => {
   it("boxOf bounds the points and is null for none", () => {
@@ -56,5 +70,78 @@ describe("MediaPipe telemetry block", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("loadFaceDetector", () => {
+  type Opts = { runningMode: string; minDetectionConfidence: number; baseOptions: { delegate: string; modelAssetBuffer: Uint8Array } };
+
+  /** A fresh module (the GPU check is cached per module) on a fake WebGL2 renderer; null = no `document`. */
+  async function load(renderer: string | null, gpuFails = false) {
+    vi.resetModules();
+    mp.gpuFails = gpuFails;
+    mp.createFromOptions.mockClear();
+    const fetchMock = vi.fn(async () => new Response(new Uint8Array([1, 2, 3]).buffer));
+    vi.stubGlobal("fetch", fetchMock);
+    if (renderer !== null) {
+      const gl = {
+        RENDERER: 1,
+        getExtension: (name: string) =>
+          name === "WEBGL_debug_renderer_info" ? { UNMASKED_RENDERER_WEBGL: 2 } : { loseContext: () => {} },
+        getParameter: () => renderer,
+      };
+      vi.stubGlobal("document", { createElement: () => ({ getContext: () => gl }) });
+    }
+    const m = await import("./mediapipe");
+    const loaded = await m.loadFaceDetector();
+    const calls = mp.createFromOptions.mock.calls.map((c) => c[1] as unknown as Opts);
+    return { m, loaded, calls, fetchMock };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("uses the GPU on real graphics hardware, with the BlazeFace model in VIDEO mode", async () => {
+    const { m, loaded, calls, fetchMock } = await load("ANGLE (Apple, Apple M2, OpenGL 4.1)");
+    expect(loaded.delegate).toBe("GPU");
+    expect(fetchMock).toHaveBeenCalledWith(m.MODEL_URLS.faceDetector);
+    expect(mp.forVisionTasks).toHaveBeenCalledWith(m.WASM_BASE);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ runningMode: "VIDEO", minDetectionConfidence: 0.5, baseOptions: { delegate: "GPU" } });
+    expect(Array.from(calls[0].baseOptions.modelAssetBuffer)).toEqual([1, 2, 3]);
+  });
+
+  it("falls back to the CPU when GPU creation fails, without downloading the model again", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { loaded, calls, fetchMock } = await load("Mali-G57", true);
+    expect(loaded.delegate).toBe("CPU");
+    expect(calls.map((c) => c.baseOptions.delegate)).toEqual(["GPU", "CPU"]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes straight to the CPU on a software renderer or without WebGL", async () => {
+    for (const renderer of ["Google SwiftShader", null]) {
+      const { loaded, calls } = await load(renderer);
+      expect(loaded.delegate).toBe("CPU");
+      expect(calls.map((c) => c.baseOptions.delegate)).toEqual(["CPU"]);
+    }
+  });
+
+  it("makeCpu builds a CPU detector from the same model bytes (no second download)", async () => {
+    const { loaded, calls, fetchMock } = await load("ANGLE (Apple, Apple M2, OpenGL 4.1)");
+    const cpu = (await loaded.makeCpu()) as unknown as { delegate: string };
+    expect(cpu.delegate).toBe("CPU");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(mp.createFromOptions.mock.calls.at(-1)?.[1]).toMatchObject({ baseOptions: { delegate: "CPU" } });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("rejects when the model download fails", async () => {
+    vi.resetModules();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 503 })));
+    const m = await import("./mediapipe");
+    await expect(m.loadFaceDetector()).rejects.toThrow(/model download failed: 503/);
   });
 });

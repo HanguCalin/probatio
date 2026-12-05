@@ -12,8 +12,8 @@ const vision = vi.hoisted(() => {
     ),
   };
 });
-vi.mock("./vision/faceDetector", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./vision/faceDetector")>()),
+vi.mock("@/lib/vision/mediapipe", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/vision/mediapipe")>()),
   loadFaceDetector: vision.loadFaceDetector,
 }));
 

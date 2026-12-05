@@ -1,47 +1,12 @@
 /**
- * MediaPipe Face Detector for Light & Move (lane-local; to be replaced by the shared client/lib/vision/).
- *
- * BlazeFace short-range (~230 KB) in VIDEO mode: a face box + 6 keypoints is all this test needs, and it
- * is much lighter than the Face Landmarker on mid-range phones. WASM from jsDelivr (pinned to the
- * installed package version), the model from Google storage. GPU first, CPU if the GPU delegate fails.
+ * Face sampling for Light & Move: one video frame → face box width + mean cheek colour. The detector
+ * itself comes from the shared loader (`loadFaceDetector` in client/lib/vision/mediapipe.ts).
  *
  * Privacy (AGENTS.md §7): frames are read only into a tiny offscreen canvas on this device; what
  * leaves this module is two numbers per frame (box_w, mean cheek RGB), and only the computed features
  * ever reach the server.
  */
 import type { FaceDetector } from "@mediapipe/tasks-vision";
-
-/** Keep in step with client/package.json (@mediapipe/tasks-vision). */
-const TASKS_VISION_VERSION = "1.3.0";
-const WASM_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VISION_VERSION}/wasm`;
-const MODEL_URL =
-  "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite";
-
-export type { FaceDetector };
-
-export type LoadedDetector = {
-  detector: FaceDetector;
-  delegate: "GPU" | "CPU";
-  /** A CPU detector from the same WASM fileset (for when the GPU turns out slow). */
-  makeCpu(): Promise<FaceDetector>;
-};
-
-export async function loadFaceDetector(): Promise<LoadedDetector> {
-  const { FilesetResolver, FaceDetector } = await import("@mediapipe/tasks-vision");
-  const fileset = await FilesetResolver.forVisionTasks(WASM_BASE);
-  const make = (delegate: "GPU" | "CPU") =>
-    FaceDetector.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: MODEL_URL, delegate },
-      runningMode: "VIDEO",
-      minDetectionConfidence: 0.5,
-    });
-  const makeCpu = () => make("CPU");
-  try {
-    return { detector: await make("GPU"), delegate: "GPU", makeCpu };
-  } catch {
-    return { detector: await makeCpu(), delegate: "CPU", makeCpu };
-  }
-}
 
 /**
  * Median time of a few detections on the current frame (after a warm-up call: the first GPU inference
@@ -63,22 +28,6 @@ let lastTs = 0;
 export function nextTs(): number {
   lastTs = Math.max(performance.now(), lastTs + 1);
   return lastTs;
-}
-
-export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("timeout")), ms);
-    p.then(
-      (v) => {
-        clearTimeout(timer);
-        resolve(v);
-      },
-      (e: unknown) => {
-        clearTimeout(timer);
-        reject(e instanceof Error ? e : new Error(String(e)));
-      },
-    );
-  });
 }
 
 /** Cheek patches, as fractions of the face box: centre x, centre y, side (of the box width). */

@@ -8,15 +8,9 @@
  */
 import { axisSignFromGravity, lightMoveFeatures, type FaceSample, type MotionSample } from "./features";
 import { MIN_STEP_MS, stepIndexAt, type HueStep } from "./schedule";
-import {
-  detectMs,
-  nextTs,
-  patchContext,
-  readFace,
-  withTimeout,
-  type FaceDetector,
-  type LoadedDetector,
-} from "./vision/faceDetector";
+import type { FaceDetector } from "@mediapipe/tasks-vision";
+import { withTimeout, type LoadedFaceDetector } from "@/lib/vision/mediapipe";
+import { detectMs, nextTs, patchContext, readFace } from "./faceSample";
 
 /** No motion event within this long after the colours start: no usable sensor → skip. */
 const MOTION_GRACE_MS = 1200;
@@ -50,7 +44,7 @@ export type RunConfig = {
   durationMs: number;
   fadeMs: number;
   video: HTMLVideoElement;
-  detector: Promise<LoadedDetector>;
+  detector: Promise<LoadedFaceDetector>;
 };
 
 export function createLightMoveRun(cfg: RunConfig, cb: RunCallbacks) {
@@ -111,7 +105,7 @@ export function createLightMoveRun(cfg: RunConfig, cb: RunCallbacks) {
     if (!(await videoReady(video, VIDEO_READY_TIMEOUT_MS))) {
       return fail("The camera picture didn't start, so we'll skip this one.");
     }
-    let loaded: LoadedDetector;
+    let loaded: LoadedFaceDetector;
     try {
       loaded = await withTimeout(cfg.detector, DETECTOR_WAIT_MS);
     } catch {

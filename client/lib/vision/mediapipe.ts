@@ -1,5 +1,5 @@
 /**
- * Shared MediaPipe loader for the camera tests (Hand Over Face now, Light & Move later).
+ * Shared MediaPipe loader for the camera tests (Hand Over Face: landmarkers; Light & Move: face detector).
  *
  * Assets come from public CDNs, not from this repo: the WASM alone is 15 MB and the models ~11 MB, too much
  * binary for git, and a copy-at-install step would need package.json changes. Tests skip after a load timeout.
@@ -11,9 +11,10 @@
  *
  * Landmarkers are cached singletons, so a preload and the real start share one download. Close them
  * with `closeLandmarkers()` when the test unmounts (only one camera test is on screen at a time).
+ * The face detector is not cached: its caller closes it (see `loadFaceDetector`).
  * GPU delegate on hardware WebGL2, CPU on software renderers or when GPU creation fails.
  */
-import type { FaceLandmarker, FilesetResolver, HandLandmarker } from "@mediapipe/tasks-vision";
+import type { FaceDetector, FaceLandmarker, FilesetResolver, HandLandmarker } from "@mediapipe/tasks-vision";
 
 /** Must equal the installed package version (checked by vision.test.ts). */
 export const TASKS_VISION_VERSION = "1.3.0";
@@ -21,6 +22,8 @@ export const WASM_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@$
 export const MODEL_URLS = {
   face: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
   hand: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+  faceDetector:
+    "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite",
 } as const;
 
 type Fileset = Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>>;
@@ -92,16 +95,17 @@ function hasHardwareWebGl2(): boolean {
 }
 
 /**
- * GPU delegate on real graphics hardware, CPU otherwise or if GPU creation fails. The model is
- * downloaded once and handed to both attempts, so a GPU failure doesn't download it twice.
+ * GPU delegate on real graphics hardware, CPU otherwise or if GPU creation fails; reports which one
+ * it used. The model is downloaded once and handed to both attempts, so a GPU failure doesn't
+ * download it twice.
  */
-async function withFallback<T>(create: (delegate: Delegate) => Promise<T>): Promise<T> {
-  if (!hasHardwareWebGl2()) return create("CPU");
+async function withFallback<T>(create: (delegate: Delegate) => Promise<T>): Promise<{ value: T; delegate: Delegate }> {
+  if (!hasHardwareWebGl2()) return { value: await create("CPU"), delegate: "CPU" };
   try {
-    return await create("GPU");
+    return { value: await create("GPU"), delegate: "GPU" };
   } catch (err) {
     console.warn("MediaPipe GPU delegate unavailable, using CPU", err);
-    return create("CPU");
+    return { value: await create("CPU"), delegate: "CPU" };
   }
 }
 
@@ -109,13 +113,14 @@ async function withFallback<T>(create: (delegate: Delegate) => Promise<T>): Prom
 export function loadFaceLandmarker(): Promise<FaceLandmarker> {
   return once(face, async () => {
     const [v, fs, model] = await Promise.all([tasksVision(), loadFileset(), fetchModel(MODEL_URLS.face)]);
-    return withFallback((delegate) =>
+    const { value } = await withFallback((delegate) =>
       v.FaceLandmarker.createFromOptions(fs, {
         baseOptions: { modelAssetBuffer: model, delegate },
         runningMode: "VIDEO",
         numFaces: 1,
       }),
     );
+    return value;
   });
 }
 
@@ -123,14 +128,39 @@ export function loadFaceLandmarker(): Promise<FaceLandmarker> {
 export function loadHandLandmarker(): Promise<HandLandmarker> {
   return once(hand, async () => {
     const [v, fs, model] = await Promise.all([tasksVision(), loadFileset(), fetchModel(MODEL_URLS.hand)]);
-    return withFallback((delegate) =>
+    const { value } = await withFallback((delegate) =>
       v.HandLandmarker.createFromOptions(fs, {
         baseOptions: { modelAssetBuffer: model, delegate },
         runningMode: "VIDEO",
         numHands: 2,
       }),
     );
+    return value;
   });
+}
+
+export type LoadedFaceDetector = {
+  detector: FaceDetector;
+  delegate: Delegate;
+  /** A CPU detector from the same fileset and model bytes (for when the GPU turns out slow on this device). */
+  makeCpu(): Promise<FaceDetector>;
+};
+
+/**
+ * BlazeFace short-range (~230 KB), VIDEO mode: a face box + 6 keypoints, much lighter than the Face
+ * Landmarker on mid-range phones (Light & Move). Not cached, unlike the landmarkers: the caller owns
+ * the detector and closes it (and any `makeCpu()` result) itself.
+ */
+export async function loadFaceDetector(): Promise<LoadedFaceDetector> {
+  const [v, fs, model] = await Promise.all([tasksVision(), loadFileset(), fetchModel(MODEL_URLS.faceDetector)]);
+  const make = (delegate: Delegate) =>
+    v.FaceDetector.createFromOptions(fs, {
+      baseOptions: { modelAssetBuffer: model, delegate },
+      runningMode: "VIDEO",
+      minDetectionConfidence: 0.5,
+    });
+  const { value: detector, delegate } = await withFallback(make);
+  return { detector, delegate, makeCpu: () => make("CPU") };
 }
 
 /** Closes both landmarkers (once loaded, if still loading) and drops them from the cache. Safe to call any time. */
