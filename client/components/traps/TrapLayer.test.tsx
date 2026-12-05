@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Trap } from "@/lib/api/types";
-import { resetTraps, trapFields } from "./store";
+import { resetTraps, trapFields } from "@/lib/traps/store";
 import { TrapLayer } from "./TrapLayer";
 
 const traps: Trap[] = [
@@ -22,6 +22,17 @@ describe("TrapLayer", () => {
     expect(top).toHaveLength(4);
     expect(top.every((el) => el.getAttribute("aria-hidden") === "true")).toBe(true);
     expect(container.querySelector("[data-canary]")).toBeNull();
+  });
+
+  it("a faint decoy is plain text (a stray tap can't trip it); only the hidden-code copy is a link", () => {
+    const decoy: Trap = { id: "shortcut_express", type: "decoy_shortcut", text: "Express confirmation", placement: ["faint_pixels", "hidden_dom"] };
+    const { container } = render(<TrapLayer traps={[decoy]} />);
+    const links = container.querySelectorAll("a");
+    expect(links).toHaveLength(1);
+    expect((links[0] as HTMLElement).style.position).toBe("absolute");
+    expect(links[0].getAttribute("tabindex")).toBe("-1");
+    fireEvent.click(container.querySelector("p:not(:has(a))")!);
+    expect(trapFields()).toEqual({});
   });
 
   it("clicking the decoy and filling the ghost field trip them", () => {

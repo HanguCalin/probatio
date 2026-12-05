@@ -1,6 +1,6 @@
 import type { PassiveFeatures, TrapFields } from "@/lib/api/types";
 import { extractPassiveFeatures } from "@/lib/features/passive.js";
-import { trapFields as collectedTrapFields } from "@/components/traps/store";
+import { trapFields as collectedTrapFields } from "@/lib/traps/store";
 import { PassiveCollector } from "./collector";
 
 let collector: PassiveCollector | null = null;
@@ -14,9 +14,14 @@ export function startPassive(): PassiveCollector {
   return collector;
 }
 
-/** After the camera is granted: labels become readable (virtual-camera check). */
-export function refreshCameraLabels(): Promise<void> {
-  return collector ? collector.refreshCameraLabels() : Promise.resolve();
+/** After the access gate: the opened camera's label (virtual-camera check). */
+export function setCameraLabel(label: string | undefined) {
+  collector?.setCameraLabel(label);
+}
+
+/** Each session's /signals covers that session only. */
+export function resetPassive() {
+  collector?.reset();
 }
 
 const NULLS: PassiveFeatures = {

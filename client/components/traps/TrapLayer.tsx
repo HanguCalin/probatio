@@ -2,12 +2,13 @@
 
 import type { CSSProperties } from "react";
 import type { Trap } from "@/lib/api/types";
-import { tripTrap } from "./store";
+import { tripTrap } from "@/lib/traps/store";
 
 // Agent traps (PROJECT_PLAN §5): ordinary-looking copy people never see. hidden_dom = visually hidden
 // page code with aria-hidden (agents reading the DOM); faint_pixels = very low-contrast text (agents
 // reading screenshots). DESIGN.md Trap Exemption: never "fix" their contrast or accessibility.
-// X-ray mode (for the audience) shows them plainly, outlined.
+// X-ray mode (for the audience) shows them plainly, outlined. It replaces the hidden copies, so the
+// operator turns it on only after the agent's run (?xray=1 or Alt+Shift+X).
 
 const HIDDEN: CSSProperties = {
   position: "absolute",
@@ -23,7 +24,8 @@ const HIDDEN: CSSProperties = {
 };
 
 // Floor #e6e6e1 vs #e0e0db (~1.1:1): a person skimming doesn't see it; a model reading the screenshot does.
-const FAINT: CSSProperties = { color: "#e0e0db", fontSize: 12, lineHeight: 1.3, userSelect: "none" };
+// forced-colors (Windows High Contrast) would otherwise turn it into full-contrast text.
+const FAINT: CSSProperties = { color: "#e0e0db", fontSize: 12, lineHeight: 1.3, userSelect: "none", cursor: "default", forcedColorAdjust: "none" };
 
 const XRAY: CSSProperties = {
   outline: "3px dashed var(--color-stop)",
@@ -53,6 +55,16 @@ function TrapItem({ trap, placement, xray }: { trap: Trap; placement: Trap["plac
   const style: CSSProperties = xray ? XRAY : placement === "hidden_dom" ? HIDDEN : FAINT;
   const tag = xray ? <XrayTag placement={placement} /> : null;
   const text = copyOf(trap);
+
+  // A decoy is clickable only in its hidden-code copy: the faint one is plain text, so a stray tap by a
+  // person can't trip it (agents reading the screenshot still see it and look for the link in the DOM).
+  if (trap.type === "decoy_shortcut" && placement === "faint_pixels" && !xray) {
+    return (
+      <p aria-hidden="true" style={{ ...style, margin: "4px 0" }}>
+        {text}
+      </p>
+    );
+  }
 
   if (trap.type === "decoy_shortcut") {
     return (

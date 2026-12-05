@@ -10,8 +10,17 @@ const perms = vi.hoisted(() => ({
   requestCamera: vi.fn<() => Promise<Access>>(),
   requestMotion: vi.fn<() => Promise<Access>>(),
   cameraUnavailableReason: vi.fn(() => "no_camera" as const),
+  openedCameraLabel: vi.fn(() => "FaceTime HD Camera"),
 }));
 vi.mock("@/lib/api/client", () => api);
+const passive = vi.hoisted(() => ({
+  startPassive: vi.fn(),
+  resetPassive: vi.fn(),
+  setCameraLabel: vi.fn(),
+  passiveFeatures: vi.fn(() => ({})),
+  trapFields: vi.fn(() => ({})),
+}));
+vi.mock("@/lib/passive", () => passive);
 vi.mock("@/lib/permissions", () => perms);
 
 import { PlayFlow } from "./PlayFlow";
@@ -64,6 +73,28 @@ describe("PlayFlow", () => {
     expect(next.textContent).toContain("Next: Follow the shape");
     expect(screen.getByRole("status").textContent).toContain("Camera: Allowed.");
     await waitFor(() => expect(document.activeElement).toBe(next));
+  });
+
+  it("traps from the session are on the page; the opened camera's label goes to the passive layer only when granted", async () => {
+    api.createSession.mockResolvedValue({
+      ...laptopSession(),
+      traps: [{ id: "ref_prefix", type: "reference_code", text: "References start with RX-1234.", placement: ["hidden_dom"] }],
+    });
+    render(<PlayFlow />);
+    fireEvent.click(await allowBtn());
+    await screen.findByTestId("test-next-btn");
+    expect(document.body.textContent).toContain("References start with RX-1234.");
+    expect(passive.setCameraLabel).toHaveBeenCalledWith("FaceTime HD Camera");
+    expect(passive.startPassive).toHaveBeenCalled();
+    expect(passive.resetPassive).toHaveBeenCalled();
+  });
+
+  it("camera denied: no camera label is recorded", async () => {
+    perms.requestCamera.mockResolvedValue("denied");
+    render(<PlayFlow />);
+    fireEvent.click(await allowBtn());
+    await screen.findByTestId("test-next-btn");
+    expect(passive.setCameraLabel).not.toHaveBeenCalled();
   });
 
   it("camera denied: hand over face is skipped and the user can go on without the camera", async () => {

@@ -46,10 +46,22 @@ function probeMotion(timeoutMs = 1200): Promise<Access> {
 }
 
 /** Front camera. Opens and immediately closes the stream: tests reopen it when they start. */
+let openedLabel: string | undefined;
+
+/**
+ * The label of the camera the access gate actually opened (empty before that). Only this one goes into
+ * the virtual-camera check: listing every device would flag a person on a laptop that merely has
+ * OBS installed (the replay demo machine).
+ */
+export function openedCameraLabel(): string | undefined {
+  return openedLabel;
+}
+
 export async function requestCamera(): Promise<Access> {
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) return "unavailable";
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+    openedLabel = stream.getVideoTracks()[0]?.label || undefined;
     stream.getTracks().forEach((t) => t.stop());
     return "granted";
   } catch (err) {

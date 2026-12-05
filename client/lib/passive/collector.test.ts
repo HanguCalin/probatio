@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { fieldOf, PassiveCollector } from "./collector";
 import { toPassiveFeatures } from "./index";
 
@@ -53,6 +53,32 @@ describe("PassiveCollector", () => {
     el.setAttribute("data-testid", "t");
     expect(fieldOf(el)).toBe("t");
     expect(fieldOf(null)).toBeUndefined();
+  });
+});
+
+describe("PassiveCollector env and reset", () => {
+  it("passes webdriver through, keeps only the opened camera's label, reset() clears events not env", () => {
+    Object.defineProperty(navigator, "webdriver", { value: true, configurable: true });
+    c = new PassiveCollector(() => 0);
+    expect(c.raw.env.webdriver).toBe(true);
+    c.setCameraLabel("OBS Virtual Camera");
+    expect(c.raw.env.camera_labels).toEqual(["OBS Virtual Camera"]);
+    c.setCameraLabel(undefined);
+    expect(c.raw.env.camera_labels).toEqual([]);
+    c.start();
+    fire("pointermove", { pointerType: "mouse", clientX: 1, clientY: 1 });
+    c.reset();
+    expect(c.raw.pointer).toEqual([]);
+    expect(c.raw.env.webdriver).toBe(true);
+    Object.defineProperty(navigator, "webdriver", { value: false, configurable: true });
+  });
+});
+
+describe("passiveFeatures before the collector starts", () => {
+  it("is all nulls (unknown), never a guess", async () => {
+    vi.resetModules();
+    const { passiveFeatures } = await import("./index");
+    expect(Object.values(passiveFeatures()).every((v) => v === null)).toBe(true);
   });
 });
 

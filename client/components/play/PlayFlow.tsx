@@ -4,16 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import { TEST_COMPONENTS } from "@/components/tests/registry";
 import { completeFeatures, FEATURE_KEYS, type TestProps, type TestResult } from "@/components/tests/types";
 import { ResultScreen } from "@/components/result/ResultScreen";
-import { resetTraps, setActiveTraps } from "@/components/traps/store";
+import { resetTraps, setActiveTraps } from "@/lib/traps/store";
 import { TrapLayer } from "@/components/traps/TrapLayer";
 import { useXray } from "@/components/traps/useXray";
-import { refreshCameraLabels, startPassive } from "@/lib/passive";
+import { resetPassive, setCameraLabel, startPassive } from "@/lib/passive";
 import { ApiError, createSession, isMock, postResults, warmUp } from "@/lib/api/client";
 import { setMockOnly } from "@/lib/api/mock";
 import { isTestId } from "@/lib/api/plans";
 import type { Actor, CreateSessionBody, Device, PlanItem, Session, TestId } from "@/lib/api/types";
 import { hasAsked, nextOpen, outcomeOf, type FlowState, type Need, type Outcome } from "@/lib/flow";
-import { cameraUnavailableReason, detectDevice, requestCamera, requestMotion, type Access } from "@/lib/permissions";
+import { cameraUnavailableReason, detectDevice, openedCameraLabel, requestCamera, requestMotion, type Access } from "@/lib/permissions";
 import { Pictogram, type PictogramName } from "./Pictogram";
 
 /** The server expires sessions after 15 min (server/config.py); renew one older than this on Start. */
@@ -104,6 +104,7 @@ export function PlayFlow() {
   // Each session has its own traps and canaries: start their record clean.
   useEffect(() => {
     resetTraps();
+    resetPassive();
     if (session) setActiveTraps(session.traps);
   }, [session]);
 
@@ -253,7 +254,7 @@ export function PlayFlow() {
     }
     setCamera(c);
     setMotion(m);
-    if (c === "granted") void refreshCameraLabels();
+    if (c === "granted") setCameraLabel(openedCameraLabel());
   };
 
   function advance(outcome: Outcome) {
@@ -347,7 +348,8 @@ export function PlayFlow() {
 
         {/* Below the gate list, out of the reading flow (X-ray shows it plainly). */}
         <div className="mt-3">
-          <TrapLayer traps={session.traps} xray={xray} />
+          {/* Keyed by session: a renewed session's ghost field starts empty, matching the reset store. */}
+          <TrapLayer key={session.session_id} traps={session.traps} xray={xray} />
         </div>
 
         {step === 0 && !asked && (

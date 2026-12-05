@@ -34,6 +34,8 @@ export function webglRenderer(): string | null {
     if (!gl) return null;
     const ext = gl.getExtension("WEBGL_debug_renderer_info");
     const r = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+    // Give the context back: mobile Safari allows few, and the camera tests need WebGL.
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
     return typeof r === "string" ? r : null;
   } catch {
     return null;
@@ -44,16 +46,6 @@ export function isMobileUa(): boolean | undefined {
   const uad = (navigator as Navigator & { userAgentData?: { mobile?: boolean } }).userAgentData;
   if (typeof uad?.mobile === "boolean") return uad.mobile;
   return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-}
-
-/** Camera labels are empty until camera permission is granted: refresh after the access gate. */
-export async function cameraLabels(): Promise<string[]> {
-  try {
-    const devices = await navigator.mediaDevices?.enumerateDevices?.();
-    return (devices ?? []).filter((d) => d.kind === "videoinput" && d.label).map((d) => d.label);
-  } catch {
-    return [];
-  }
 }
 
 export class PassiveCollector {
@@ -96,12 +88,18 @@ export class PassiveCollector {
       push(this.raw.inputs, { t: this.now(), field: fieldOf(el), inputType, length: typeof el?.value === "string" ? el.value.length : 0 });
     });
     this.raw.env.webgl_renderer = webglRenderer();
-    void this.refreshCameraLabels();
   }
 
-  async refreshCameraLabels() {
-    const labels = await cameraLabels();
-    if (labels.length) this.raw.env.camera_labels = labels;
+  /** The camera that was actually opened (see lib/permissions openedCameraLabel). */
+  setCameraLabel(label: string | undefined) {
+    this.raw.env.camera_labels = label ? [label] : [];
+  }
+
+  /** A new session starts with a clean event record; the environment stays. */
+  reset() {
+    this.raw.pointer = [];
+    this.raw.keys = [];
+    this.raw.inputs = [];
   }
 
   stop() {
