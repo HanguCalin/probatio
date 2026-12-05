@@ -55,7 +55,7 @@ describe("paintFrame", () => {
 describe("parseEnd", () => {
   it("reads a well-formed end message", () => {
     const msg = JSON.stringify({ type: "end", frames: 2, path: [{ index: 0, x: 0.5, y: 0.25 }, { index: 1, x: 0.6, y: 0.3 }] });
-    expect(parseEnd(msg)).toEqual({ type: "end", frames: 2, path: [{ index: 0, x: 0.5, y: 0.25 }, { index: 1, x: 0.6, y: 0.3 }] });
+    expect(parseEnd(msg)).toEqual({ type: "end", path: [{ index: 0, x: 0.5, y: 0.25 }, { index: 1, x: 0.6, y: 0.3 }] });
   });
 
   it("ignores malformed messages safely", () => {
@@ -164,7 +164,7 @@ describe("watchPursuit", () => {
     expect(onDrop).not.toHaveBeenCalled();
   });
 
-  it("a close before the end message is a drop, reported once with its code", () => {
+  it("a close before the end message (any code) is a drop, reported once", () => {
     const sock = fakeSocket();
     const onEnd = vi.fn();
     const onDrop = vi.fn();
@@ -175,7 +175,6 @@ describe("watchPursuit", () => {
     sock.onclose!({ code: 1006 });
     sock.onmessage!({ data: JSON.stringify({ type: "end", frames: 1, path: [] }) });
     expect(onDrop).toHaveBeenCalledTimes(1);
-    expect(onDrop).toHaveBeenCalledWith(1008);
     expect(onEnd).not.toHaveBeenCalled();
   });
 

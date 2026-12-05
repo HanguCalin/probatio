@@ -9,6 +9,17 @@ import { humanPursuit, makeTargetPath, perfectBot } from "@/lib/features/synthet
 
 const api = vi.hoisted(() => ({ openPursuit: vi.fn() }));
 vi.mock("@/lib/api/client", () => api);
+// Pass-through spy: the real feature maths runs, and the test can inspect the exact pointer trace it got.
+const featureCalls = vi.hoisted(() => [] as { pointer: readonly { t: number; x: number; y: number }[] }[]);
+vi.mock("@/lib/pursuit/features", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/pursuit/features")>();
+  return {
+    pursuitFeatures: (...args: Parameters<typeof real.pursuitFeatures>) => {
+      featureCalls.push({ pointer: args[2] });
+      return real.pursuitFeatures(...args);
+    },
+  };
+});
 
 import PursuitTest from "./index";
 
@@ -27,9 +38,10 @@ function fakeSocket(): FakeSocket {
 
 const session: Session = { session_id: "s1", nonce: "n1", plan: [{ test: "pursuit", params: { duration_ms: 10000 } }], traps: [] };
 const BLANK = encodeFrame(0, 0, () => false);
-/** A frame message with the given header (the bitmap content does not matter here). */
-function frame(index: number, serverMs: number): ArrayBuffer {
-  const buf = BLANK.slice(0);
+const WHITE = encodeFrame(0, 0, () => true);
+/** A frame message with the given header (blank bitmap unless `white`). */
+function frame(index: number, serverMs: number, white = false): ArrayBuffer {
+  const buf = (white ? WHITE : BLANK).slice(0);
   const v = new DataView(buf);
   v.setUint32(0, index, true);
   v.setUint32(4, serverMs, true);
@@ -53,10 +65,14 @@ beforeEach(() => {
   });
   onComplete = vi.fn<(r: TestResult) => void>();
   onSkip = vi.fn<() => void>();
-  render(
-    <PursuitTest params={{ duration_ms: 10000 }} session={session} device="laptop" reducedMotion={false} onComplete={onComplete} onSkip={onSkip} />,
-  );
+  featureCalls.length = 0;
+  mount(false);
 });
+function mount(reducedMotion: boolean) {
+  render(
+    <PursuitTest params={{ duration_ms: 10000 }} session={session} device="laptop" reducedMotion={reducedMotion} onComplete={onComplete} onSkip={onSkip} />,
+  );
+}
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -66,6 +82,8 @@ afterEach(() => {
 
 const start = () => fireEvent.click(screen.getByTestId("start-btn"));
 const send = (data: ArrayBuffer | string) => act(() => sock.onmessage!({ data }));
+const move = (x: number, y: number, isPrimary = true) =>
+  fireEvent.pointerMove(screen.getByTestId("pursuit-area"), { clientX: x, clientY: y, pointerType: "touch", isPrimary });
 
 /** Plays a 10 s stream (frames arrive 40 ms after the server sends them) with a pointer trace in 256 px units. */
 function playStream({ pointer }: { pointer: "human" | "copy200" | "none" }) {
@@ -80,7 +98,7 @@ function playStream({ pointer }: { pointer: "human" | "copy200" | "none" }) {
   if (pointer !== "none") {
     const trace = pointer === "human" ? humanPursuit(path, 5) : perfectBot(path, 5, { lagMs: 200 });
     for (const s of trace) {
-      events.push({ t: s.t + 40, run: () => fireEvent.pointerMove(area, { clientX: s.x, clientY: s.y, pointerType: "mouse" }) });
+      events.push({ t: s.t + 40, run: () => fireEvent.pointerMove(area, { clientX: s.x, clientY: s.y, pointerType: "mouse", isPrimary: true }) });
     }
   }
   events.sort((a, b) => a.t - b.t);
@@ -148,7 +166,7 @@ describe("PursuitTest", { timeout: 20000 }, () => {
     expect(onComplete).not.toHaveBeenCalled();
   });
 
-  it("a completed run leaves no timer behind (the stall watchdog is cleared)", () => {
+  it("a completed run leaves no timer behind (the inactivity timeout is cleared)", () => {
     start();
     playStream({ pointer: "human" });
     expect(onComplete).toHaveBeenCalledTimes(1);
@@ -193,14 +211,85 @@ describe("PursuitTest", { timeout: 20000 }, () => {
     expect(onSkip).toHaveBeenCalledTimes(1);
   });
 
-  it("a stream that stalls (no end, no close) is skipped after the grace period", () => {
+  it("inactivity timeout: re-armed by every frame, fires 4 s after the last one", () => {
     start();
     send(frame(0, 0));
-    act(() => vi.advanceTimersByTime(10000 + 8000));
+    act(() => vi.advanceTimersByTime(3999));
+    send(frame(1, 33)); // re-arms
+    act(() => vi.advanceTimersByTime(3999));
+    expect(screen.queryByRole("status")).toBeNull();
+    act(() => vi.advanceTimersByTime(1));
     expect(screen.getByRole("status").textContent).toBe("The stream stopped, so this test is skipped.");
     expect(sock.closed).toEqual([1000]);
     act(() => vi.advanceTimersByTime(2500));
     expect(onSkip).toHaveBeenCalledTimes(1);
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it("a slow connect gets 15 s for the first frame, so a cold server is not cut off", () => {
+    start();
+    act(() => vi.advanceTimersByTime(14999));
+    expect(screen.queryByRole("status")).toBeNull();
+    send(frame(0, 0));
+    act(() => vi.advanceTimersByTime(3999));
+    expect(screen.queryByRole("status")).toBeNull();
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.getByRole("status").textContent).toBe("The stream stopped, so this test is skipped.");
+  });
+
+  it("records only the primary pointer, only between Start and the end message", () => {
+    move(10, 10); // before Start: ignored
+    start();
+    clock += 10;
+    move(64, 128); // recorded, normalised to the 256 px area
+    clock += 10;
+    move(200, 200, false); // second finger: ignored
+    playStream({ pointer: "copy200" });
+    expect(featureCalls).toHaveLength(1);
+    const trace = featureCalls[0].pointer;
+    expect(trace[0]).toMatchObject({ t: 10, x: 0.25, y: 0.5, type: "touch", event: "move" });
+    // The pre-Start move (t < 0) and the second finger (t = 20) are absent; the stream's trace starts at t = 60.
+    expect(trace.filter((s) => s.t <= 20)).toEqual([trace[0]]);
+    const n = trace.length;
+    move(30, 30); // after the end: not appended to the trace
+    expect(trace).toHaveLength(n);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it("pointer events after a drop change nothing", () => {
+    start();
+    send(frame(0, 0));
+    act(() => sock.onclose!({ code: 1006 }));
+    move(50, 50);
+    act(() => vi.advanceTimersByTime(30000));
+    expect(featureCalls).toHaveLength(0);
+    expect(onSkip).toHaveBeenCalledTimes(1);
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it("reduced motion paints the lower-contrast tones; normal paints white on graphite", () => {
+    const painted: number[][] = [];
+    const fakeCtx = {
+      createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+      putImageData: (img: { data: Uint8ClampedArray }) => painted.push([...img.data.slice(0, 3)]),
+    };
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(fakeCtx as unknown as CanvasRenderingContext2D);
+
+    start();
+    send(frame(0, 0, true));
+    send(frame(1, 33, false));
+    expect(painted).toEqual([[255, 255, 255], [42, 45, 49]]);
+
+    cleanup();
+    sock = fakeSocket();
+    api.openPursuit.mockReturnValue(sock);
+    painted.length = 0;
+    mount(true);
+    expect(screen.getByTestId("pursuit-area").style.backgroundColor).toBe("rgb(74, 77, 82)");
+    start();
+    send(frame(0, 0, true));
+    send(frame(1, 33, false));
+    expect(painted).toEqual([[169, 170, 166], [74, 77, 82]]);
   });
 
   it("unmounting mid-stream closes the socket and calls nothing", () => {

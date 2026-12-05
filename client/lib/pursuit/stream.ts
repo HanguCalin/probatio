@@ -7,7 +7,7 @@ export type DecodedFrame = { index: number; serverMs: number; bits: Uint8Array }
 /** What the client records per frame: contracts §3. `received_t` is ms since the test started. */
 export type FrameRecord = { index: number; server_ms: number; received_t: number };
 export type PathPoint = { index: number; x: number; y: number };
-export type EndMessage = { type: "end"; frames: number; path: PathPoint[] };
+export type EndMessage = { type: "end"; path: PathPoint[] };
 /** pursuit.js input samples (all on the test clock, positions normalised 0–1 within pursuit-area). */
 export type TargetSample = { t: number; x: number; y: number };
 export type PointerSample = { t: number; x: number; y: number; type: string; event: "down" | "move" | "up" };
@@ -44,8 +44,7 @@ export function parseEnd(data: unknown): EndMessage | null {
     const { index, x, y } = p as Record<string, unknown>;
     if (Number.isInteger(index) && isFiniteNumber(x) && isFiniteNumber(y)) path.push({ index: index as number, x, y });
   }
-  const frames = isFiniteNumber(m.frames) ? m.frames : path.length;
-  return { type: "end", frames, path };
+  return { type: "end", path };
 }
 
 const isFiniteNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);

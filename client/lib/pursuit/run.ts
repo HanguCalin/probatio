@@ -9,7 +9,7 @@ export type PursuitHandlers = {
   /** The end message arrived: every frame record and the path. Fires at most once. */
   onEnd(result: { frames: FrameRecord[]; path: PathPoint[] }): void;
   /** The socket closed before the end message (1008 rejection, Wi-Fi drop…). Fires at most once. No retry. */
-  onDrop(code: number): void;
+  onDrop(): void;
 };
 
 /**
@@ -35,10 +35,10 @@ export function watchPursuit(sock: PursuitSocket, now: () => number, h: PursuitH
     frames.push({ index: f.index, server_ms: f.serverMs, received_t: now() });
     h.onFrame(f);
   };
-  sock.onclose = (ev) => {
+  sock.onclose = () => {
     if (over) return;
     over = true;
-    h.onDrop(ev.code);
+    h.onDrop();
   };
   // An error is always followed by a close; the close decides.
   sock.onerror = () => {};

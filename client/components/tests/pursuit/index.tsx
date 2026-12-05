@@ -19,12 +19,33 @@ const TONES: Record<"normal" | "gentle", { on: Rgb; off: Rgb; offCss: string }> 
 };
 /** How long a "skipped" line stays on screen before the next gate. */
 const NOTICE_MS = 2500;
-/** If neither the end message nor a close arrives this long after the planned duration, give up. */
-const STALL_GRACE_MS = 8000;
+/** Inactivity timeout: no frame (or end) for this long after the last one → treated as a dropped stream. */
+const FRAME_GAP_MS = 4000;
+/** Before the first frame, allow a slow connect (a cold server waking up). The browser's own connect failure also closes the socket. */
+const FIRST_FRAME_MS = 15000;
 const DROPPED = "The stream stopped, so this test is skipped.";
 const NO_TRACE = "We couldn't see you follow the shape, so this test is skipped.";
 
 type Phase = "intro" | "running" | "notice";
+
+/** Everything the socket handlers mutate, in one ref so stopping and unmounting share one code path. */
+type Live = {
+  t0: number;
+  recording: boolean;
+  pointer: PointerSample[];
+  run: { stop(): void } | null;
+  watchdog: ReturnType<typeof setTimeout> | undefined;
+  noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  finished: boolean;
+};
+
+/** Stops the socket, the recording and every timer. Safe to call repeatedly. */
+function stopLive(l: Live) {
+  l.recording = false;
+  l.run?.stop();
+  clearTimeout(l.watchdog);
+  clearTimeout(l.noticeTimer);
+}
 
 /**
  * Motion-Noise Pursuit (contracts §3, PROJECT_PLAN §5): the server streams 1-bit noise frames in which a
@@ -43,79 +64,79 @@ export default function PursuitTest({ params, session, reducedMotion, onComplete
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
-  const startRef = useRef(0);
-  const recordingRef = useRef(false);
-  const pointerRef = useRef<PointerSample[]>([]);
-  const runRef = useRef<{ stop(): void } | null>(null);
-  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const finishedRef = useRef(false);
+  const live = useRef<Live>({
+    t0: 0,
+    recording: false,
+    pointer: [],
+    run: null,
+    watchdog: undefined,
+    noticeTimer: undefined,
+    finished: false,
+  });
   // The latest callbacks, so socket handlers never call a stale onComplete / onSkip.
   const propsRef = useRef({ onComplete, onSkip });
   useEffect(() => {
     propsRef.current = { onComplete, onSkip };
   });
 
-  /** Stops the socket, the recording and every timer. Safe to call repeatedly. */
-  const stopAll = () => {
-    recordingRef.current = false;
-    runRef.current?.stop();
-    timersRef.current.forEach(clearTimeout);
-    timersRef.current = [];
-  };
-
-  // Close the socket and clear timers on unmount.
+  // Close the socket and clear timers on unmount (the Live object itself never changes).
   useEffect(() => {
-    const timers = timersRef;
-    const run = runRef;
-    const recording = recordingRef;
-    return () => {
-      recording.current = false;
-      run.current?.stop();
-      timers.current.forEach(clearTimeout);
-    };
+    const l = live.current;
+    return () => stopLive(l);
   }, []);
 
   const skip = () => {
-    if (finishedRef.current) return;
-    finishedRef.current = true;
-    stopAll();
+    const l = live.current;
+    if (l.finished) return;
+    l.finished = true;
+    stopLive(l);
     propsRef.current.onSkip();
   };
 
   /** Explain the skip in one line, then move on (the skip button still works meanwhile). */
   const skipWithNotice = (text: string) => {
-    stopAll();
+    const l = live.current;
+    stopLive(l);
     setNotice(text);
     setPhase("notice");
-    timersRef.current.push(setTimeout(skip, NOTICE_MS));
+    l.noticeTimer = setTimeout(skip, NOTICE_MS);
+  };
+
+  /** (Re)starts the inactivity timeout. */
+  const armWatchdog = (ms: number) => {
+    const l = live.current;
+    clearTimeout(l.watchdog);
+    l.watchdog = setTimeout(() => skipWithNotice(DROPPED), ms);
   };
 
   const start = () => {
-    if (runRef.current || finishedRef.current) return; // one stream per session: never a second socket
+    const l = live.current;
+    if (l.run || l.finished) return; // one stream per session: never a second socket
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d") ?? null;
     const image = ctx?.createImageData(FRAME_SIZE, FRAME_SIZE) ?? null;
     const t0 = performance.now();
     const now = () => performance.now() - t0;
-    startRef.current = t0;
-    pointerRef.current = [];
-    recordingRef.current = true;
+    l.t0 = t0;
+    l.pointer = [];
+    l.recording = true;
     setPhase("running");
     areaRef.current?.scrollIntoView?.({ block: "nearest", behavior: reducedMotion ? "auto" : "smooth" });
 
-    // Armed first, so even a socket that never opens ends in a skip.
-    timersRef.current.push(setTimeout(() => skipWithNotice(DROPPED), durationMs + STALL_GRACE_MS));
+    // Armed before opening, so even a socket that never delivers a frame ends in a skip.
+    armWatchdog(FIRST_FRAME_MS);
     let socket: ReturnType<typeof openPursuit>;
     try {
       socket = openPursuit(session, durationMs);
     } catch {
       // e.g. a bad WS URL makes `new WebSocket` throw synchronously: same as a dropped stream.
-      runRef.current = { stop() {} };
+      l.run = { stop() {} };
       return skipWithNotice(DROPPED);
     }
     let shownSeconds = Math.ceil(durationMs / 1000);
-    runRef.current = watchPursuit(socket, now, {
+    l.run = watchPursuit(socket, now, {
       onFrame(f) {
+        armWatchdog(FRAME_GAP_MS);
         if (ctx && image) {
           paintFrame(f.bits, image.data, tones.on, tones.off);
           ctx.putImageData(image, 0, 0);
@@ -129,11 +150,10 @@ export default function PursuitTest({ params, session, reducedMotion, onComplete
       },
       onEnd({ frames, path }) {
         const clientDurationMs = Math.round(now());
-        const pointer = pointerRef.current.slice();
-        stopAll();
-        const features = pursuitFeatures(frames, path, pointer);
+        stopLive(l); // stops recording: the trace is final from here on
+        const features = pursuitFeatures(frames, path, l.pointer);
         if (!features) return skipWithNotice(NO_TRACE);
-        finishedRef.current = true;
+        l.finished = true;
         propsRef.current.onComplete({ features, client_duration_ms: clientDurationMs });
       },
       onDrop: () => skipWithNotice(DROPPED),
@@ -141,21 +161,21 @@ export default function PursuitTest({ params, session, reducedMotion, onComplete
   };
 
   const record = (e: ReactPointerEvent<HTMLCanvasElement>, event: PointerSample["event"]) => {
-    if (!recordingRef.current) return;
+    const l = live.current;
+    // Only the primary pointer: a second finger or a resting palm must not interleave into the trace.
+    if (!l.recording || !e.isPrimary) return;
     const p = normalisePointer(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
     if (!p) return;
-    pointerRef.current.push({ t: performance.now() - startRef.current, x: p.x, y: p.y, type: e.pointerType || "mouse", event });
+    l.pointer.push({ t: performance.now() - l.t0, x: p.x, y: p.y, type: e.pointerType || "mouse", event });
   };
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-start gap-3 border-2 border-graphite bg-panel px-4 py-3 text-[15px] leading-snug">
-        <Pictogram name="pursuit" size={22} className="shrink-0" />
-        <p>
-          Put your finger (or pointer) on the moving shape and keep following it for about{" "}
-          {Math.round(durationMs / 1000)} seconds.
-        </p>
-      </div>
+      {/* PlayFlow already prints the instruction above; this only adds what's new. */}
+      <p className="text-[15px] leading-snug text-muted">
+        Tap Start, then keep following the shape until the time runs out (about {Math.round(durationMs / 1000)}{" "}
+        seconds).
+      </p>
 
       {phase === "intro" ? (
         <button
@@ -178,7 +198,7 @@ export default function PursuitTest({ params, session, reducedMotion, onComplete
               <p className="text-[15px] font-semibold tabular-nums">
                 {secondsLeft} {secondsLeft === 1 ? "second" : "seconds"} left
               </p>
-              <div className="h-2 w-full bg-panel" aria-hidden="true">
+              <div className="h-2 w-full bg-rule" aria-hidden="true">
                 {/* Inline transform (not a scale-* class): Tailwind 4's scale utilities set `scale`, which would stack. */}
                 <div ref={barRef} className="h-full w-full origin-left bg-graphite" style={{ transform: "scaleX(0)" }} />
               </div>
