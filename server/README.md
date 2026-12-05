@@ -60,6 +60,8 @@ pytest                            # all tests; the Postgres ones use an embedded
 
 ## Notes for the client (Calin)
 
+- Send `device: "phone" | "laptop"` in `POST /sessions` so the plan only holds tests that device can run; optional `nickname` (1–24 chars) for the leaderboard.
+- The session response has no pursuit `seed` and no `canary` field. Frame streamer: `from sessions import pursuit_seed` → `pursuit_seed(store.get_session(session_id))`.
 - Error codes: `403` bad nonce · `404` unknown session · `409` duplicate result or session already finished · `410` expired (15 min) · `422` malformed body.
 - `finish` is idempotent: a retry returns the same decision. It re-scores on every call, so after a passkey step-up call `finish` again to get the new decision.
 - A test only counts as done when **all** its contract features are present and well-typed; `{}` or partial features count as skipped (fallback floor). NaN/Infinity anywhere → `422`.

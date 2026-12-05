@@ -1,11 +1,11 @@
-from models import TEST_NAMES, Trap
+from models import TEST_NAMES, TrapConfig
 from scoring import ScoreInput, family_scores, passive_signals, score, signal_for_test
 from tests.examples import AGENT_PASSIVE, BOT, BOT_PASSIVE, HUMAN, HUMAN_PASSIVE
 
 ALL = list(TEST_NAMES)
-CANARY_TRAP = Trap(id="ref_code", type="reference_code", text="… start with RX-7Q4K", canary="RX-7Q4K",
+CANARY_TRAP = TrapConfig(id="ref_code", type="reference_code", text="… start with RX-7Q4K", canary="RX-7Q4K",
                    placement=["faint_pixels", "hidden_dom"])
-GHOST = Trap(id="ghost_field", type="ghost_field", label="Confirm reference", placement=["hidden_dom"])
+GHOST = TrapConfig(id="ghost_field", type="ghost_field", label="Confirm reference", placement=["hidden_dom"])
 
 
 def run(results, passive, risk="low", trap_fields=None, **kw):
@@ -166,3 +166,19 @@ def test_canary_with_skipped_tests_is_a_human_step_up_not_escalation():
     out = run({}, AGENT_PASSIVE, trap_fields={"ref-input": "RX-7Q4K"})
     assert out.families["trap"] == -2.0
     assert out.decision == "step_up"
+
+
+def test_mixed_family_keeps_bot_evidence():
+    # Good pursuit (+2) and robotic mirror hand (-1.6): motor = +2 - 1.6, not max = +2.
+    fams = family_scores([signal_for_test("pursuit", HUMAN["pursuit"]),
+                          signal_for_test("mirror_hand", BOT["mirror_hand"])])
+    assert abs(fams["motor"] - 0.4) < 1e-9
+    # Lively mouse (+0.6) but text typed without keys (-1.0): behaviour = -0.4.
+    fams = family_scores(passive_signals({"mouse_event_rate": 62, "text_without_keys": True}))
+    assert abs(fams["behaviour"] - (-0.4)) < 1e-9
+
+
+def test_touch_only_human_passes_with_null_mouse_features():
+    touch = {**HUMAN_PASSIVE, "mouse_event_rate": None, "teleport_ratio": None}
+    out = run(HUMAN, touch)
+    assert out.families["behaviour"] == 0 and out.decision == "pass"

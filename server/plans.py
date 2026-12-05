@@ -1,11 +1,10 @@
-"""Server-random test plans. The client gets the stimulus parameters, never the expected answer.
-Note: contracts §1 sends the pursuit `seed` to the client, so a client that knows the path algorithm can
-rebuild the path. Proposed contract change: keep the seed server-side (see PR #4 / handoff)."""
+"""Server-random test plans. The client gets the stimulus parameters, never the expected answer:
+the pursuit path seed stays on the server (stored with the session, read by the frame streamer)."""
 
 import random
 
 from models import (
-    HandOverFaceParams, HandOverFaceStep, HueStep, LightMoveParams, LightMoveStep,
+    Device, HandOverFaceParams, HandOverFaceStep, HueStep, LightMoveParams, LightMoveStep,
     MirrorHandParams, MirrorHandStep, PlanStep, PursuitParams, PursuitStep, TestName,
 )
 
@@ -27,6 +26,14 @@ HAND_COMMANDS = (
 
 MIRROR_ANGLE_RANGE = (30, 60)
 
+# Which tests each device can run (PLAN §5): Light & Move needs a phone (motion sensor + face close-up);
+# Mirror Hand and Hand Over Face are laptop-first. Unknown device: all four.
+DEVICE_TESTS: dict[Device | None, list[TestName]] = {
+    "phone": ["pursuit", "light_move"],
+    "laptop": ["pursuit", "hand_over_face", "mirror_hand"],
+    None: ["pursuit", "light_move", "hand_over_face", "mirror_hand"],
+}
+
 
 def _is_red(hue: int) -> bool:
     return hue >= RED_HUES[0] or hue < RED_HUES[1]
@@ -46,7 +53,7 @@ def colour_schedule(rng: random.Random, duration_ms: int = LIGHT_MOVE_DURATION_M
 
 def make_step(test: TestName, rng: random.Random) -> PlanStep:
     if test == "pursuit":
-        return PursuitStep(params=PursuitParams(seed=rng.randrange(1, 2**31), duration_ms=PURSUIT_DURATION_MS))
+        return PursuitStep(params=PursuitParams(duration_ms=PURSUIT_DURATION_MS))
     if test == "light_move":
         return LightMoveStep(params=LightMoveParams(schedule=colour_schedule(rng)))
     if test == "hand_over_face":
@@ -56,12 +63,15 @@ def make_step(test: TestName, rng: random.Random) -> PlanStep:
     raise ValueError(f"unknown test {test!r}")
 
 
-def make_plan(rng: random.Random, returning_device: bool) -> list[PlanStep]:
-    """New device: all four tests in random order. Returning passkey device with a good history:
+def make_plan(rng: random.Random, returning_device: bool, device: Device | None = None) -> list[PlanStep]:
+    """Every test the device can run, in random order. Returning passkey device with a good history:
     pursuit plus one other test (fewer tests, per decision #7 "trust decides how many tests")."""
-    if returning_device:
-        tests: list[TestName] = ["pursuit", rng.choice(["light_move", "hand_over_face", "mirror_hand"])]
-    else:
-        tests = ["pursuit", "light_move", "hand_over_face", "mirror_hand"]
+    tests = list(DEVICE_TESTS[device])
+    if returning_device and len(tests) > 2:
+        tests = ["pursuit", rng.choice([t for t in tests if t != "pursuit"])]
     rng.shuffle(tests)
     return [make_step(t, rng) for t in tests]
+
+
+def new_pursuit_seed(rng: random.Random) -> int:
+    return rng.randrange(1, 2**31)

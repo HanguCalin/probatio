@@ -15,7 +15,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from models import Trap
+from models import TrapConfig
 
 log = logging.getLogger("probatio")
 
@@ -74,7 +74,7 @@ def new_canary(rng: random.Random | None = None) -> str:
     return "".join(pick(letters) for _ in range(2)) + "-" + "".join(pick(_CANARY_ALPHABET) for _ in range(4))
 
 
-def draw_traps(rng: random.Random, pool: tuple[PoolEntry, ...] | None = None) -> list[Trap]:
+def draw_traps(rng: random.Random, pool: tuple[PoolEntry, ...] | None = None) -> list[TrapConfig]:
     """2–3 distinct traps; at least one carries a canary when the pool has one."""
     pool = pool or load_pool()
     count = min(len(pool), rng.choice((2, 3)))
@@ -87,7 +87,7 @@ def draw_traps(rng: random.Random, pool: tuple[PoolEntry, ...] | None = None) ->
     rng.shuffle(chosen)
 
     used: set[str] = set()
-    traps: list[Trap] = []
+    traps: list[TrapConfig] = []
     for entry in chosen:
         canary = None
         if entry.uses_canary:
@@ -97,9 +97,9 @@ def draw_traps(rng: random.Random, pool: tuple[PoolEntry, ...] | None = None) ->
             used.add(canary)
         text = entry.text.replace("{canary}", canary) if canary else entry.text
         if entry.type == "ghost_field":
-            traps.append(Trap(id=entry.id, type=entry.type, label=text, canary=canary, placement=["hidden_dom"]))
+            traps.append(TrapConfig(id=entry.id, type=entry.type, label=text, canary=canary, placement=["hidden_dom"]))
         else:
-            traps.append(Trap(id=entry.id, type=entry.type, text=text, canary=canary,
+            traps.append(TrapConfig(id=entry.id, type=entry.type, text=text, canary=canary,
                               placement=["faint_pixels", "hidden_dom"]))
     return traps
 
@@ -120,7 +120,7 @@ def _strings(value: Any):
             yield from _strings(v)
 
 
-def find_canaries(traps: list[Trap], *payloads: Any) -> list[Trap]:
+def find_canaries(traps: list[TrapConfig], *payloads: Any) -> list[TrapConfig]:
     """Traps whose canary appears anywhere in the payloads (case and separators ignored)."""
     wanted = {t.id: _normalise(t.canary) for t in traps if t.canary}
     if not wanted:
@@ -141,6 +141,6 @@ def is_set(value: Any) -> bool:
     return bool(value)
 
 
-def tripped_traps(traps: list[Trap], trap_fields: dict[str, Any]) -> list[Trap]:
+def tripped_traps(traps: list[TrapConfig], trap_fields: dict[str, Any]) -> list[TrapConfig]:
     """Traps the client reported as used: a filled ghost field, a clicked decoy, a followed rule."""
     return [t for t in traps if t.type in TRIP_WEIGHTS and is_set(trap_fields.get(t.id))]

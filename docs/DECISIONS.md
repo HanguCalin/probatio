@@ -42,6 +42,12 @@ Full material in `docs/research/`: the ranked shortlist report, the prior-art ca
 | 14 | **4th live test: Hand Over Face** + 2 signals (input-type mismatch, WebGL renderer) | Strongest evidence against live face swaps; only laptop camera test; signals cheap and cover emulators and VMs |
 | 15 | Name **Probatio** (Latin: "the proof", "the test"); tagline *errare humanum est* | Latin name requested; tagline matches "we look for human imperfection" |
 | 16 | **Work split: Calin ~50%**, Matei and Tudor ~25% each, fully parallel via contracts | Calin has the strongest Claude setup; teammates have little account/infra experience |
+| 17 | **Family score = strongest positive + strongest negative** (clipped ±2), not plain `max` | With `max`, a good signal hides bot evidence, and negative-only families (env, trap) keep the mildest penalty |
+| 18 | **Optional `device: phone \| laptop`** on `POST /sessions`; the plan holds only tests that device can run | A skipped test routes to the fallback floor, so without it nobody could pass without a step-up |
+| 19 | **Pursuit seed and canaries stay on the server**: no `seed` in plan params, no separate `canary` field on traps | A public repo lets a bot rebuild the path from the seed; a separate canary field tells a bot which token to avoid. X-ray mode gets canaries from a stage endpoint if needed |
+| 20 | Passkey calls bound to the session (`session_id` + `nonce`); `trap_fields` meaning fixed; optional `nickname`; `landmark_glitch: true` = bad; touch devices send mouse features as `null` | Clarifications from PR #4 |
+| 21 | **Canary → human step-up**, not escalation | A human using an AI assistant trips the canary too |
+| 22 | "Fewer tests for low-risk sessions": later, after H12 | Scope |
 
 ## 4. Ideas considered and parked
 
