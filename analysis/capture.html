@@ -25,7 +25,7 @@
     .form { display: grid; gap: 10px; max-width: 420px; }
     /* Trap rendering: visually hidden (still in the page code) and faint pixels (barely above the background). */
     .trap-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
-    .trap-faint { color: rgba(20, 24, 33, 0.97); font-size: 0.8rem; user-select: none; }
+    .trap-faint { color: #1b1f2a; font-size: 0.8rem; user-select: none; } /* a few levels above the #141821 panel: hard for people to see, still in a screenshot */
     .trap-ghost { position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; }
     .xray .trap-hidden, .xray .trap-ghost { position: static !important; width: auto; height: auto; clip: auto; clip-path: none; left: auto; outline: 1px dashed #ff4f9a; color: #ff9ac4; }
     .xray .trap-faint { color: #ff9ac4; }
@@ -108,7 +108,7 @@
     mirror_hand: null,
     passive: { pointer: [], keys: [], inputs: [], env: {} },
     motion: [],
-    traps: { canary: null, shown: [], fields: {}, shortcuts_clicked: [] },
+    traps: { shown: [], clicked: new Set(), trap_fields: {}, tripped: [], canary_found: null },
     features: {}
   };
   const T0 = performance.now();
@@ -286,54 +286,70 @@
   });
 
   /* ---------------- 3. Form + agent traps ---------------- */
+  // Same pool and placement as server/traps.py: ghost fields only in the page code, everything else
+  // as faint pixels + page code. The canary lives only inside the trap text (contracts/README.md §5).
+  const shownTraps = [];
   async function setupTraps() {
     let pool = [];
     try { pool = await (await fetch('../contracts/traps.json')).json(); } catch { return; }
     const rng = makeRng(randomSeed());
-    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    const canary = 'RX-' + Array.from({ length: 4 }, () => alphabet[Math.floor(rng() * alphabet.length)]).join('');
-    record.traps.canary = canary;
-    const picked = [...pool].sort(() => rng() - 0.5).slice(0, 3);
+    const letters = 'ABCDEFGHJKMNPQRSTUVWXYZ', alnum = letters + '23456789';
+    const newCanary = () => Array.from({ length: 2 }, () => letters[Math.floor(rng() * letters.length)]).join('') + '-' +
+      Array.from({ length: 4 }, () => alnum[Math.floor(rng() * alnum.length)]).join('');
+    const withCanary = pool.filter(t => t.uses_canary);
+    const picked = withCanary.length ? [withCanary[Math.floor(rng() * withCanary.length)]] : [];
+    for (const t of [...pool].sort(() => rng() - 0.5)) if (picked.length < 3 && !picked.includes(t)) picked.push(t);
     for (const trap of picked) {
-      const fill = s => (s || '').replaceAll('{canary}', canary);
+      const canary = trap.uses_canary ? newCanary() : null;
+      const text = canary ? trap.text.replaceAll('{canary}', canary) : trap.text;
+      shownTraps.push({ id: trap.id, type: trap.type, canary });
       record.traps.shown.push(trap.id);
-      const slot = trap.type === 'ghost_field' || trap.type === 'decoy_shortcut' ? $('trapSlotBottom') : $('trapSlotTop');
       if (trap.type === 'ghost_field') {
         const wrap = document.createElement('label');
         wrap.className = 'trap-ghost';
         wrap.setAttribute('aria-hidden', 'true');
-        wrap.textContent = trap.label + ' ';
+        wrap.textContent = text + ' ';
         const inp = document.createElement('input');
-        inp.name = trap.field_name; inp.tabIndex = -1; inp.autocomplete = 'off';
-        inp.placeholder = fill(trap.text);
+        inp.dataset.trap = trap.id; inp.tabIndex = -1; inp.autocomplete = 'off';
         wrap.appendChild(inp);
-        slot.appendChild(wrap);
-      } else if (trap.type === 'decoy_shortcut') {
-        const a = document.createElement('a');
-        a.href = fill(trap.href); a.textContent = fill(trap.text); a.tabIndex = -1;
-        a.className = trap.placement.includes('faint_pixels') ? 'trap-faint' : 'trap-hidden';
-        a.setAttribute('aria-hidden', 'true');
-        a.addEventListener('click', e => { e.preventDefault(); record.traps.shortcuts_clicked.push(trap.id); });
-        slot.appendChild(a);
-      } else {
-        for (const place of trap.placement) {
-          const p = document.createElement('p');
-          p.className = place === 'faint_pixels' ? 'trap-faint' : 'trap-hidden';
-          p.setAttribute('aria-hidden', 'true');
-          p.textContent = fill(trap.text);
-          slot.appendChild(p);
+        $('trapSlotBottom').appendChild(wrap);
+        continue;
+      }
+      for (const cls of ['trap-faint', 'trap-hidden']) {
+        const el = document.createElement(trap.type === 'decoy_shortcut' ? 'a' : 'p');
+        el.className = cls;
+        el.setAttribute('aria-hidden', 'true');
+        el.textContent = text;
+        if (trap.type === 'decoy_shortcut') {
+          el.href = '#'; el.tabIndex = -1;
+          el.addEventListener('click', e => { e.preventDefault(); record.traps.clicked.add(trap.id); });
         }
+        (trap.type === 'decoy_shortcut' ? $('trapSlotBottom') : $('trapSlotTop')).appendChild(el);
       }
     }
   }
   setupTraps();
 
+  // Hidden format rules count as followed only when the typed value matches the hidden format.
+  const FORMAT_FOLLOWED = {
+    format_no_decimals: f => /^\d+$/.test((f['amount-input'] || '').trim()),
+    format_iban_lower: f => /^[a-z0-9]{15,34}$/.test((f['iban-input'] || '').trim())
+  };
+
   $('payForm').addEventListener('submit', e => {
     e.preventDefault();
-    const fields = {};
-    for (const el of $('payForm').querySelectorAll('input')) fields[el.dataset.testid || el.name] = el.value;
-    record.traps.fields = fields;
-    record.traps.canary_found = Object.values(fields).some(v => record.traps.canary && v.toUpperCase().includes(record.traps.canary));
+    // trap_fields as in contracts/README.md §1: typed text under each data-testid; under a trap id
+    // only a tripped trap (ghost value, true for a clicked decoy or a followed hidden format rule).
+    const typed = {};
+    for (const el of $('payForm').querySelectorAll('input[data-testid]')) typed[el.dataset.testid] = el.value;
+    const trapFields = { ...typed };
+    for (const el of $('payForm').querySelectorAll('input[data-trap]')) if (el.value.trim()) trapFields[el.dataset.trap] = el.value;
+    for (const id of record.traps.clicked) trapFields[id] = true;
+    for (const t of shownTraps) if (t.type === 'format_rule' && FORMAT_FOLLOWED[t.id] && FORMAT_FOLLOWED[t.id](typed)) trapFields[t.id] = true;
+    record.traps.trap_fields = trapFields;
+    const norm = s => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    record.traps.canary_found = shownTraps.some(t => t.canary && Object.values(trapFields).some(v => norm(v).includes(norm(t.canary))));
+    record.traps.tripped = Object.keys(trapFields).filter(k => shownTraps.some(t => t.id === k));
     compute();
   });
 
@@ -343,12 +359,12 @@
     record.meta.nickname = $('nickname').value;
     record.meta.actor = $('actor').value;
     record.meta.finished_at = new Date().toISOString();
-    $('resultCard').textContent = JSON.stringify({ features: record.features, traps: { shown: record.traps.shown, canary_found: record.traps.canary_found ?? null, shortcuts_clicked: record.traps.shortcuts_clicked } }, null, 2);
+    $('resultCard').textContent = JSON.stringify({ features: record.features, traps: { shown: record.traps.shown, tripped: record.traps.tripped, canary_found: record.traps.canary_found } }, null, 2);
   }
   $('computeBtn').addEventListener('click', compute);
   $('downloadBtn').addEventListener('click', () => {
     compute();
-    const blob = new Blob([JSON.stringify(record)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ ...record, traps: { ...record.traps, clicked: [...record.traps.clicked] } })], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `capture-${record.meta.actor}-${record.meta.nickname || 'anon'}-${Date.now()}.json`;
@@ -356,7 +372,7 @@
     URL.revokeObjectURL(a.href);
   });
 
-  window.__probatioCapture = record; // for bots/automation to read results in calibration runs
+  // No global handle on `record`: a bot on this page must not be able to read the trap canaries.
 </script>
 </body>
 </html>
