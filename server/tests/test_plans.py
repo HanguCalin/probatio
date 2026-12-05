@@ -1,9 +1,11 @@
 import random
 import re
+from collections import Counter
+from itertools import combinations
 
 import pytest
 
-from plans import HAND_COMMANDS, MIN_HUE_STEP_MS, colour_schedule, make_plan
+from plans import HAND_COMMANDS, MIN_HUE_STEP_MS, OVERLAP_COMMANDS, colour_schedule, make_plan
 from traps import FALLBACK_POOL, POOL_PATH, PoolEntry, draw_traps, find_canaries, load_pool, new_canary
 
 
@@ -133,3 +135,26 @@ def test_plan_matches_the_device():
         assert sorted(s.test for s in make_plan(rng, False, "laptop")) == ["hand_over_face", "mirror_hand", "pursuit"]
         short = [s.test for s in make_plan(rng, True, "laptop")]
         assert len(short) == 2 and "pursuit" in short and set(short) <= set(DEVICE_TESTS["laptop"])
+
+
+
+def test_every_hand_over_face_plan_has_an_overlap_command():
+    # overlap is measured only during cover/touch commands: a plan without one costs every human (bug fix).
+    rng = random.Random(3)
+    pairs: Counter = Counter()
+    firsts = set()
+    for i in range(6000):
+        plan = make_plan(rng, returning_device=bool(i % 2), device=None)
+        steps = [s for s in plan if s.test == "hand_over_face"]
+        if not steps:
+            continue                                  # a returning-device plan may skip Hand Over Face
+        cmds = steps[0].params.commands
+        assert len(cmds) == 2 and len(set(cmds)) == 2 and set(cmds) <= set(HAND_COMMANDS)
+        assert set(cmds) & set(OVERLAP_COMMANDS)
+        pairs[frozenset(cmds)] += 1
+        firsts.add(cmds[0])
+    valid = {frozenset(p) for p in combinations(HAND_COMMANDS, 2) if set(p) & set(OVERLAP_COMMANDS)}
+    assert set(pairs) == valid and len(valid) == 5    # every allowed pair occurs; only the bad one is gone
+    total = sum(pairs.values())
+    assert all(0.15 < n / total < 0.25 for n in pairs.values())   # uniform over the 5 pairs (~0.2 each)
+    assert firsts == set(HAND_COMMANDS)               # any command can come first (order is shuffled)

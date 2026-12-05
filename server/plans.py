@@ -2,6 +2,7 @@
 the pursuit path seed stays on the server (stored with the session, read by the frame streamer)."""
 
 import random
+from itertools import combinations
 
 from models import (
     Device, HandOverFaceParams, HandOverFaceStep, HueStep, LightMoveParams, LightMoveStep,
@@ -23,6 +24,11 @@ HAND_COMMANDS = (
     "turn_head_left_right",
     "show_three_fingers",
 )
+# Commands where the hand covers part of the face. The `overlap` feature is measured only during these
+# (0 otherwise), so every plan gets at least one: without it every human would lose on overlap. They are
+# also the core evidence against live face swaps (DECISIONS #14).
+OVERLAP_COMMANDS = ("cover_left_eye_right_hand", "touch_nose")
+HAND_PAIRS = [p for p in combinations(HAND_COMMANDS, 2) if set(p) & set(OVERLAP_COMMANDS)]   # 5 pairs
 
 MIRROR_ANGLE_RANGE = (30, 60)
 
@@ -57,7 +63,7 @@ def make_step(test: TestName, rng: random.Random) -> PlanStep:
     if test == "light_move":
         return LightMoveStep(params=LightMoveParams(schedule=colour_schedule(rng)))
     if test == "hand_over_face":
-        return HandOverFaceStep(params=HandOverFaceParams(commands=rng.sample(HAND_COMMANDS, 2)))
+        return HandOverFaceStep(params=HandOverFaceParams(commands=hand_commands(rng)))
     if test == "mirror_hand":
         return MirrorHandStep(params=MirrorHandParams(angle_deg=rng.randint(*MIRROR_ANGLE_RANGE)))
     raise ValueError(f"unknown test {test!r}")
@@ -71,6 +77,13 @@ def make_plan(rng: random.Random, returning_device: bool, device: Device | None 
         tests = ["pursuit", rng.choice([t for t in tests if t != "pursuit"])]
     rng.shuffle(tests)
     return [make_step(t, rng) for t in tests]
+
+
+def hand_commands(rng: random.Random) -> list[str]:
+    """Two different commands, uniform over the pairs that include an overlap command, in random order."""
+    commands = list(rng.choice(HAND_PAIRS))
+    rng.shuffle(commands)
+    return commands
 
 
 def new_pursuit_seed(rng: random.Random) -> int:
