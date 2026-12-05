@@ -62,3 +62,13 @@ export function detectDevice(): Device {
   const coarse = window.matchMedia("(pointer: coarse)").matches;
   return coarse && navigator.maxTouchPoints > 0 ? "phone" : "laptop";
 }
+
+/**
+ * Why `requestCamera` answered "unavailable", for the help text. In-app browsers (QR scanners, social apps)
+ * often have no camera API at all: that needs a different fix from a device without a camera.
+ */
+export function cameraUnavailableReason(): "insecure" | "no_api" | "no_camera" {
+  if (!window.isSecureContext) return "insecure";
+  if (!navigator.mediaDevices?.getUserMedia) return "no_api";
+  return "no_camera";
+}

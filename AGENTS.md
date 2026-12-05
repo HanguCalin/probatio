@@ -43,7 +43,7 @@ Owners fill these in when their folder is set up.
 
 | Folder | Install | Run | Test |
 | --- | --- | --- | --- |
-| `client/` | `npm install` | `npm run dev` | TBD |
+| `client/` | `npm ci` | `npm run dev` | `npm test` (Vitest; `npx tsc --noEmit`, `npm run lint`) |
 | `client/lib/features/` | `npm install` | n/a | `npx vitest` |
 | `server/` | `pip install -r requirements-dev.txt` (Python 3.12; deploy: `requirements.txt`) | `uvicorn main:app --reload` (no DB: `python devdb.py`) | `pytest` |
 | `attacks/` | `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && .venv/bin/playwright install chromium` | `.venv/bin/python frame_diff.py --selftest` · `smart_bot.py` · `browser_use_agent.py` (LLM budget ~$7) | n/a |

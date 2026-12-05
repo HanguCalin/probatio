@@ -1,3 +1,7 @@
+# client/ agent notes
+
+The repo-root `AGENTS.md` takes precedence over everything below: its scope guard (§9) means no Next.js upgrades or new features unless the team agrees. The marked blocks are written by `next dev`; edit only outside them.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
