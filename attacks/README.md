@@ -34,6 +34,8 @@ python3 -m http.server 8080      # from the repo root
 ```
 .venv/bin/python frame_diff.py --selftest --out /tmp/fd.json --cursor humanized
 .venv/bin/python frame_diff.py --ws wss://<server>/sessions/<id>/pursuit --nonce <nonce> --out /tmp/live.json --cursor humanized
+#   session + nonce: POST /sessions (one stream per session). On Render, Cloudflare hides the close code
+#   ("stream closed (code None)"): what counts is "received: 300" and the end message.
 node score_pursuit.mjs /tmp/fd.json
 
 # serve the repo root first: python3 -m http.server 8080
