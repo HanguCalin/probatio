@@ -61,6 +61,32 @@ describe('contract', () => {
   });
 });
 
+describe('tracing direction', () => {
+  it('gives the same result when the loop is traced the other way round', () => {
+    const path = makeMirrorPath(5);
+    const phases = mirrorPhases(50);
+    const cursor = humanMirror(path, phases, 5);
+    const forward = extractMirrorHandFeatures({ path, cursor, phases });
+    // Same movement, but the reference path listed in the opposite order = the user went the other way.
+    const reversed = extractMirrorHandFeatures({ path: [...path].reverse(), cursor, phases });
+    expect(reversed.learning_rate).toBeCloseTo(forward.learning_rate, 1);
+    expect(reversed.aftereffect).toBeCloseTo(forward.aftereffect, 1);
+  });
+
+  it('handles a user who switches direction between phases', () => {
+    const path = makeMirrorPath(6);
+    const phases = mirrorPhases(45);
+    const fwd = humanMirror(path, phases, 6);
+    // Rotated phase traced the other way round: mirror the loop and the cursor across the vertical axis,
+    // which reverses the direction of travel and the rotation sign together.
+    const mirrored = humanMirror(path.map(p => ({ x: 256 - p.x, y: p.y })), mirrorPhases(-45), 6).map(c => ({ ...c, x: 256 - c.x }));
+    const rot = phases[1];
+    const cursor = [...fwd.filter(c => c.t < rot.t0 || c.t >= rot.t1), ...mirrored.filter(c => c.t >= rot.t0 && c.t < rot.t1)];
+    const f = extractMirrorHandFeatures({ path, cursor, phases });
+    expect(f.learning_rate).toBeGreaterThan(0.2);
+  });
+});
+
 describe('separating humans from bots (synthetic)', () => {
   it('human model: partial learning and a clear aftereffect', () => {
     for (const s of SEEDS) {

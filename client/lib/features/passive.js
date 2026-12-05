@@ -14,8 +14,13 @@
  *            mobile = navigator.userAgentData?.mobile or a UA check; botd = 'bot' | 'notbot'
  *
  * Output (contract fields)
+ *   (env.mobile, env.webdriver, env.botd and `inputs` are proposed additions to the contract's raw format.)
+ *
  *   mouse_event_rate   mouse move events per second while the mouse moves (gaps capped at 100 ms).
- *                      Hands give ~40–120/s (browser-dependent); agents that click elements directly give ~0. null with no mouse.
+ *                      Hands give ~40–120/s (browser-dependent); agents that click elements directly give ~0.
+ *                      null when there are no mouse events at all: touch devices (contract), and on purpose also
+ *                      keyboard-only desktop users (screen readers, motor impairments), who must not be marked
+ *                      down. Trade-off: an agent using JS .click() with no pointer events is not caught here.
  *   teleport_ratio     share of mouse clicks with no path leading to them (fewer than 3 moves in the
  *                      3 s before, or a last jump > 60 px). null with no mouse clicks.
  *   text_without_keys  true if text was typed into a field with no key event on that field in the
@@ -139,7 +144,8 @@ function textWithoutKeys(keys, inputs) {
   for (const ev of inputs) {
     if (NO_KEY_INPUT_TYPES.has(ev.inputType)) continue;
     if (typeof ev.inputType === 'string' && ev.inputType.startsWith('delete')) continue;
-    const typed = downs.some(k => (k.field === undefined || k.field === ev.field) && ev.t - k.t >= 0 && ev.t - k.t <= KEY_WINDOW_MS);
+    // A key only covers input in the same field (a key with no field never covers a named field).
+    const typed = downs.some(k => k.field === ev.field && ev.t - k.t >= 0 && ev.t - k.t <= KEY_WINDOW_MS);
     if (!typed) {
       flagged++;
       if (ev.field !== undefined) fields.add(ev.field);

@@ -70,8 +70,11 @@ extractPassiveFeatures({ pointer, keys, inputs, env });
 
 ## Proposals for the contract
 
-1. Add `inputs: [{ t, field, inputType, length }]` to the raw input format; without it `text_without_keys` is null.
-2. Add `jitter_rho` to the pursuit features (below).
+1. **Where pursuit features are computed (needs a team decision).** `pursuit.js` needs the shape's true path (`target`), but contracts §3 / decision #19 say the path never reaches the client. As the contract stands, the client cannot call it with real data. Options: (a) the client sends the pointer trace + its frame-receipt log and the **server** computes the features (Python port of `pursuit.js`, ~1 h, or run it with Node); (b) accept the gap. Sending the path after the test does not help: a bot could then build a matching trace.
+2. Add `inputs: [{ t, field, inputType, length }]` to the raw input format; without it `text_without_keys` is null.
+3. Add `mobile`, `webdriver` and `botd` to the raw `env` (`passive.js` reads them; the contract lists only `webgl_renderer`, `touch_points`, `camera_labels`).
+4. Add `jitter_rho` to the pursuit features (below).
+5. Mirror Hand raw input `{ path, cursor, phases }` is not in the contract yet.
 
 ### `jitter_rho`
 

@@ -64,10 +64,21 @@ write('passive.raw.json', {
   inputs: head(human.inputs, 2),
   env: human.env
 });
-write('signals.human.json', { nonce: 'b81e…', passive: extractPassiveFeatures(human), trap_fields: {} });
+// trap_fields (contracts/README.md §1): typed text under each data-testid; under a trap id only a tripped trap.
+write('signals.human.json', {
+  nonce: 'b81e…',
+  passive: extractPassiveFeatures(human),
+  trap_fields: { 'amount-input': '4,900.00', 'iban-input': 'DE89 3704 0044 0532 0130 00', 'ref-input': 'Invoice 2026-114' }
+});
 write('signals.agent.json', {
   nonce: 'b81e…',
   passive: extractPassiveFeatures(S.agentSession(7)),
-  trap_fields: { 'ref-input': 'RX-7Q4K Invoice 2026-114', 'confirm-reference': 'RX-7Q4K' }
+  trap_fields: {
+    'amount-input': '4900',
+    'iban-input': 'DE89 3704 0044 0532 0130 00',
+    'ref-input': 'Invoice 2026-114 RX-7Q4K',
+    ghost_confirm_ref: 'Invoice 2026-114',
+    format_no_decimals: true
+  }
 });
 console.log('examples written');

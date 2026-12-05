@@ -97,6 +97,25 @@ describe('individual rules', () => {
     expect(f.text_without_keys).toBe(true);
   });
 
+  it('a key event with no field never covers text typed into a named field', () => {
+    const f = extractPassiveFeatures({
+      keys: [{ t: 95, event: 'down' }],
+      inputs: [{ t: 100, field: 'ref-input', inputType: 'insertText' }]
+    });
+    expect(f.text_without_keys).toBe(true);
+  });
+
+  it('desktop with no pointer events at all: mouse features stay null (keyboard-only users are not marked down)', () => {
+    const f = extractPassiveFeatures({
+      keys: [{ t: 90, event: 'down', field: 'ref-input' }],
+      inputs: [{ t: 100, field: 'ref-input', inputType: 'insertText' }],
+      env: { mobile: false, touch_points: 0 }
+    });
+    expect(f.mouse_event_rate).toBeNull();
+    expect(f.teleport_ratio).toBeNull();
+    expect(f.text_without_keys).toBe(false);
+  });
+
   it('a click reached by one big jump counts as a teleport', () => {
     const moves = [0, 16, 32].map((t, i) => ({ t, x: 10 + i, y: 10, type: 'mouse', event: 'move' }));
     moves.push({ t: 48, x: 600, y: 400, type: 'mouse', event: 'move' });

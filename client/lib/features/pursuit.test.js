@@ -73,6 +73,23 @@ describe('contract', () => {
   });
 });
 
+describe('robustness', () => {
+  it('survives the pointer leaving the area for a second (gap in samples)', () => {
+    const path = makeTargetPath(8);
+    const pointer = humanPursuit(path, 3).filter(p => p.t < 4000 || p.t > 5000);
+    const f = extractPursuitFeatures({ target: sampleTarget(path), pointer });
+    expect(f.lag_ms).toBeGreaterThan(100);
+    expect(f.lag_ms).toBeLessThan(300);
+  });
+
+  it('never throws on a 1.2 s delay (beyond the −200…800 ms search window) and stays inside the window', () => {
+    // The true lag cannot be recovered here; the server's 100–500 ms lag rule must not rely on it.
+    const path = makeTargetPath(9);
+    const f = extractPursuitFeatures({ target: sampleTarget(path), pointer: perfectBot(path, 1, { lagMs: 1200 }) });
+    expect(f.lag_ms === null || (f.lag_ms >= -200 && f.lag_ms <= 800)).toBe(true);
+  });
+});
+
 describe('lag_ms', () => {
   it('recovers a known delay', () => {
     for (const seed of SEEDS.slice(0, 8)) {

@@ -29,7 +29,7 @@
  * the path size further along). Measuring against the aim point, not the path's own direction,
  * keeps the error visible even when visual feedback pulls the cursor back onto the path.
  * Counted only while the cursor moves and stays near the path. A path whose first and last points
- * coincide is treated as a loop that can be traced several times.
+ * coincide is treated as a loop that can be traced several times, in either direction.
  */
 
 const MOTION_WINDOW_MS = 60;
@@ -49,7 +49,7 @@ export function extractMirrorHandFeatures(input, options = {}) {
   if (path.length < 2 || cursor.length < 10) return withDiag(empty, options, null);
 
   const size = pathSize(path);
-  const errors = signedErrors(path, cursor, size); // [{ t, err (rad) }]
+  const errors = signedErrors(path, cursor, size, phases); // [{ t, err (rad) }]
 
   const rotated = phases.find(p => p && p.phase === 'rotated');
   const washout = phases.find(p => p && p.phase === 'washout');
@@ -187,10 +187,10 @@ function wrapAngle(a) {
   return a;
 }
 
-function signedErrors(path, cursor, size) {
+function signedErrors(path, cursor, size, phases = []) {
   const P = buildPath(path);
   const lookahead = LOOKAHEAD_FRACTION * size;
-  const out = [];
+  const samples = [];
   let j = 0;
   for (let i = 0; i < cursor.length; i++) {
     const c = cursor[i];
@@ -203,11 +203,27 @@ function signedErrors(path, cursor, size) {
     if (Math.hypot(dx, dy) / dt < (MIN_SPEED * size) / 256) continue;
     const near = nearestOnPath(P, p.x, p.y);
     if (near.dist > MAX_OFFPATH_FRACTION * size) continue;
-    const aim = pointAt(P, near.s + lookahead);
-    const aimDir = Math.atan2(aim.y - p.y, aim.x - p.x);
-    out.push({ t: c.t, err: wrapAngle(Math.atan2(dy, dx) - aimDir) });
+    const nearC = nearestOnPath(P, c.x, c.y);
+    let ds = nearC.s - near.s;
+    if (P.closed && P.total > 0) ds = ((ds + P.total / 2) % P.total + P.total) % P.total - P.total / 2;
+    samples.push({ t: c.t, p, near, ds, moveDir: Math.atan2(dy, dx) });
   }
-  return out;
+  // The user may trace the loop either way round, and may switch between phases: the direction of
+  // travel along the path is taken per phase (samples outside every phase use the whole recording).
+  const sign = list => (list.reduce((sum, x) => sum + x.ds, 0) >= 0 ? 1 : -1);
+  const overall = sign(samples);
+  const phaseOf = t => phases.findIndex(ph => ph && t >= ph.t0 && t < ph.t1);
+  const dirs = new Map();
+  for (let k = 0; k < phases.length; k++) {
+    const inPhase = samples.filter(x => phaseOf(x.t) === k);
+    dirs.set(k, inPhase.length ? sign(inPhase) : overall);
+  }
+  return samples.map(x => {
+    const k = phaseOf(x.t);
+    const dir = k >= 0 ? dirs.get(k) : overall;
+    const aim = pointAt(P, x.near.s + dir * lookahead);
+    return { t: x.t, err: wrapAngle(x.moveDir - Math.atan2(aim.y - x.p.y, aim.x - x.p.x)) };
+  });
 }
 
 function clamp(v, lo, hi) {
