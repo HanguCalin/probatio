@@ -1,6 +1,6 @@
 """Fill the database with fake finished sessions (humans and bots) so the leaderboard and stage view have data.
 Usage: python seed.py [count]   (uses DATABASE_URL from .env; runs migrations first)
-Dev tool: drives the API through FastAPI's TestClient (httpx is in requirements.txt)."""
+Dev tool: needs requirements-dev.txt (FastAPI's TestClient needs httpx)."""
 
 import random
 import sys

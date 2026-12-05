@@ -44,7 +44,7 @@ Owners fill these in when their folder is set up.
 | --- | --- | --- | --- |
 | `client/` | `npm install` | `npm run dev` | TBD |
 | `client/lib/features/` | `npm install` | n/a | `npx vitest` |
-| `server/` | `pip install -r requirements.txt` | `uvicorn main:app --reload` | `pytest` |
+| `server/` | `pip install -r requirements-dev.txt` (Python 3.12; deploy: `requirements.txt`) | `uvicorn main:app --reload` (no DB: `python devdb.py`) | `pytest` |
 | `attacks/` | TBD | TBD | n/a |
 
 ## 6. Conventions
