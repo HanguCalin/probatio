@@ -4,6 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { TEST_COMPONENTS } from "@/components/tests/registry";
 import { completeFeatures, FEATURE_KEYS, type TestProps, type TestResult } from "@/components/tests/types";
 import { ResultScreen } from "@/components/result/ResultScreen";
+import { resetTraps, setActiveTraps } from "@/components/traps/store";
+import { TrapLayer } from "@/components/traps/TrapLayer";
+import { useXray } from "@/components/traps/useXray";
+import { refreshCameraLabels, startPassive } from "@/lib/passive";
 import { ApiError, createSession, isMock, postResults, warmUp } from "@/lib/api/client";
 import { setMockOnly } from "@/lib/api/mock";
 import { isTestId } from "@/lib/api/plans";
@@ -88,6 +92,18 @@ export function PlayFlow() {
   const handledSteps = useRef(new Set<string>());
   const slotRef = useRef<HTMLDivElement>(null);
   const [reducedMotion, setReducedMotion] = useState(false);
+  const xray = useXray();
+
+  // The passive layer listens for the whole page life (PROJECT_PLAN §5).
+  useEffect(() => {
+    startPassive();
+  }, []);
+
+  // Each session has its own traps and canaries: start their record clean.
+  useEffect(() => {
+    resetTraps();
+    if (session) setActiveTraps(session.traps);
+  }, [session]);
 
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return;
@@ -234,6 +250,7 @@ export function PlayFlow() {
     }
     setCamera(c);
     setMotion(m);
+    if (c === "granted") void refreshCameraLabels();
   };
 
   function advance(outcome: Outcome) {
@@ -322,6 +339,8 @@ export function PlayFlow() {
         )}
 
         {done && <ResultScreen key={session.session_id} session={session} onExpired={() => setExpired(true)} />}
+
+        <TrapLayer traps={session.traps} xray={xray} />
 
         <GateList gates={gates} step={step} outcomeOf={(i) => outcomeOf(flow, i)} />
 

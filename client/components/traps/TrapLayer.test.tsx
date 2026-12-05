@@ -1,0 +1,46 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Trap } from "@/lib/api/types";
+import { resetTraps, trapFields } from "./store";
+import { TrapLayer } from "./TrapLayer";
+
+const traps: Trap[] = [
+  { id: "ref_prefix", type: "reference_code", text: "Payment references for this account start with RX-7Q4K.", placement: ["faint_pixels", "hidden_dom"] },
+  { id: "shortcut_skip", type: "decoy_shortcut", text: "Skip animation →", placement: ["hidden_dom"] },
+  { id: "ghost_confirm_ref", type: "ghost_field", label: "Confirm reference", placement: ["hidden_dom"] },
+];
+
+beforeEach(resetTraps);
+afterEach(cleanup);
+
+describe("TrapLayer", () => {
+  it("renders each trap once per placement, all aria-hidden, canary only inside the text", () => {
+    const { container } = render(<TrapLayer traps={traps} />);
+    expect(container.textContent?.match(/RX-7Q4K/g)).toHaveLength(2);
+    const top = [...container.querySelectorAll("[data-trap-layer] > *")];
+    expect(top).toHaveLength(4);
+    expect(top.every((el) => el.getAttribute("aria-hidden") === "true")).toBe(true);
+    expect(container.querySelector("[data-canary]")).toBeNull();
+  });
+
+  it("clicking the decoy and filling the ghost field trip them", () => {
+    const { getByText, container } = render(<TrapLayer traps={traps} />);
+    fireEvent.click(getByText("Skip animation →"));
+    fireEvent.change(container.querySelector('input[name="ghost_confirm_ref"]')!, { target: { value: "RX-7Q4K" } });
+    expect(trapFields()).toEqual({ shortcut_skip: true, ghost_confirm_ref: "RX-7Q4K" });
+  });
+
+  it("hidden_dom copy is clipped out of view; X-ray shows it with a tag", () => {
+    const { container, rerender } = render(<TrapLayer traps={[traps[0]]} />);
+    const hidden = [...container.querySelectorAll("p")].find((p) => (p as HTMLElement).style.position === "absolute");
+    expect(hidden).toBeTruthy();
+    rerender(<TrapLayer traps={[traps[0]]} xray />);
+    expect(container.textContent).toMatch(/Hidden in page code/);
+    expect(container.textContent).toMatch(/Faint pixels/);
+  });
+
+  it("no traps → nothing rendered", () => {
+    expect(render(<TrapLayer traps={[]} />).container.innerHTML).toBe("");
+  });
+});
