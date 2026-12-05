@@ -94,17 +94,21 @@ jobs:
       - uses: actions/setup-python@v6
         if: hashFiles('server/requirements.txt') != ''
         with:
-          python-version: "3.12"
+          python-version: "3.12"   # pgserver (embedded Postgres) has no 3.13+ build: DB tests would silently skip
           cache: pip
-          cache-dependency-path: server/requirements.txt
+          cache-dependency-path: server/requirements*.txt
 
       - name: Install
         if: hashFiles('server/requirements.txt') != ''
+        # Dev requirements (test tools, embedded Postgres) when the folder has them,
+        # so test-only packages stay out of the deployed requirements.txt.
         run: |
-          pip install -r requirements.txt
+          if [ -f requirements-dev.txt ]; then pip install -r requirements-dev.txt
+          else pip install -r requirements.txt; fi
           python -c "import pytest" 2>/dev/null || pip install pytest
 
-      # Unit tests only: CI has no DATABASE_URL, so tests must not touch Neon.
+      # No DATABASE_URL in CI: tests must never touch Neon. Database tests use the
+      # embedded Postgres from requirements-dev.txt (pgserver) instead.
       - name: Test
         if: hashFiles('server/requirements.txt') != ''
         run: |
