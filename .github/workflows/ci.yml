@@ -1,0 +1,115 @@
+# Advisory CI: shows a check on every PR to main. It is not a required check
+# (main can't be protected on a free private repo; see docs/TASKS.md), so a red
+# run never blocks a merge. Each job skips its steps until its folder is set up.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  client:
+    name: client (lint, test, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Skip notice
+        if: hashFiles('client/package-lock.json') == ''
+        working-directory: .
+        run: echo "client/package-lock.json not found, skipping client checks"
+
+      - uses: actions/setup-node@v5
+        if: hashFiles('client/package-lock.json') != ''
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Install
+        if: hashFiles('client/package-lock.json') != ''
+        run: npm ci
+
+      # Feature modules normally share client/package.json. If client/lib/features
+      # gets its own package.json, install it too (before lint and build, which
+      # read its *.test.ts files) and run its tests separately.
+      - name: Install features package (only if it has its own package.json)
+        if: hashFiles('client/package-lock.json') != '' && hashFiles('client/lib/features/package.json') != ''
+        working-directory: client/lib/features
+        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
+      - name: Lint
+        if: hashFiles('client/package-lock.json') != ''
+        run: npm run lint
+
+      - name: Unit tests (vitest)
+        if: hashFiles('client/package-lock.json') != ''
+        run: |
+          has_vitest() { node -e "const p=require('./package.json');process.exit({...p.dependencies,...p.devDependencies}.vitest?0:1)"; }
+          ran=0
+          own_features=0; [ -f lib/features/package.json ] && own_features=1
+          # Root run skips lib/features when it has its own package (run below with its config).
+          if has_vitest; then
+            if [ "$own_features" -eq 1 ]; then npx vitest run --passWithNoTests --exclude 'lib/features/**'
+            else npx vitest run --passWithNoTests; fi
+            ran=1
+          fi
+          if [ "$own_features" -eq 1 ] && (cd lib/features && has_vitest); then
+            (cd lib/features && npx vitest run --passWithNoTests); ran=1
+          fi
+          [ "$ran" -eq 1 ] || echo "vitest not installed yet, skipping"
+
+      - name: Build (includes type check)
+        if: hashFiles('client/package-lock.json') != ''
+        run: npm run build
+
+  server:
+    name: server (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Skip notice
+        if: hashFiles('server/requirements.txt') == ''
+        working-directory: .
+        run: echo "server/requirements.txt not found, skipping server checks"
+
+      - uses: actions/setup-python@v6
+        if: hashFiles('server/requirements.txt') != ''
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: server/requirements.txt
+
+      - name: Install
+        if: hashFiles('server/requirements.txt') != ''
+        run: |
+          pip install -r requirements.txt
+          python -c "import pytest" 2>/dev/null || pip install pytest
+
+      # Unit tests only: CI has no DATABASE_URL, so tests must not touch Neon.
+      - name: Test
+        if: hashFiles('server/requirements.txt') != ''
+        run: |
+          set +e
+          python -m pytest
+          code=$?
+          if [ "$code" -eq 5 ]; then echo "no tests collected yet"; exit 0; fi
+          exit "$code"
