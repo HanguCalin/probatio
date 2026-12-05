@@ -42,7 +42,7 @@ Owners fill these in when their folder is set up.
 
 | Folder | Install | Run | Test |
 | --- | --- | --- | --- |
-| `client/` | `npm install` | `npm run dev` | TBD |
+| `client/` | `npm ci` | `npm run dev` | `npm test` (Vitest; `npx tsc --noEmit`, `npm run lint`) |
 | `client/lib/features/` | `npm install` | n/a | `npx vitest` |
 | `server/` | `pip install -r requirements-dev.txt` (Python 3.12; deploy: `requirements.txt`) | `uvicorn main:app --reload` (no DB: `python devdb.py`) | `pytest` |
 | `attacks/` | TBD | TBD | n/a |
