@@ -1,0 +1,9 @@
+{
+  "nonce": "b81e…",
+  "test": "mirror_hand",
+  "features": {
+    "learning_rate": 0.67,
+    "aftereffect": 0.84
+  },
+  "client_duration_ms": 20000
+}

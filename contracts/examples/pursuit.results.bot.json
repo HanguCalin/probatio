@@ -1,0 +1,11 @@
+{
+  "nonce": "b81e…",
+  "test": "pursuit",
+  "features": {
+    "lag_ms": 200,
+    "overshoot": 0.048,
+    "corrections": 65,
+    "err_var": 0.021
+  },
+  "client_duration_ms": 10000
+}

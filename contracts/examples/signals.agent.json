@@ -1,0 +1,17 @@
+{
+  "nonce": "b81e…",
+  "passive": {
+    "mouse_event_rate": 0,
+    "teleport_ratio": 1,
+    "text_without_keys": true,
+    "input_mismatch": false,
+    "software_renderer": true,
+    "botd_bot": true,
+    "webdriver": true,
+    "virtual_camera": null
+  },
+  "trap_fields": {
+    "ref-input": "RX-7Q4K Invoice 2026-114",
+    "confirm-reference": "RX-7Q4K"
+  }
+}
