@@ -14,8 +14,9 @@ Probatio is a hackathon entry (Deutsche Bank, "ESTI UMAN? CAPTCHA is dead"): a g
 ## 2. Session routine
 
 1. **Start:** read `docs/DECISIONS.md` and your user's personal handoff `handoffs/<name>.md` (git-ignored; create it from `docs/HANDOFF_TEMPLATE.md` if missing). Ask your user who they are if you don't know.
-2. **End:** rewrite `handoffs/<name>.md` from the template: done, current state, next steps, blockers, contract changes to propose.
-3. Never edit another person's handoff. Edit `docs/DECISIONS.md` only when your user says the team decided something.
+2. **After each implemented task:** run the review loop (§11) before committing.
+3. **End:** rewrite `handoffs/<name>.md` from the template: done, current state, next steps, blockers, contract changes to propose.
+4. Never edit another person's handoff. Edit `docs/DECISIONS.md` only when your user says the team decided something.
 
 ## 3. Ownership
 
@@ -50,7 +51,7 @@ Owners fill these in when their folder is set up.
 - **Commits:** Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`…). **No AI attribution:** no `Co-Authored-By: Claude …` or other AI trailer, no "Generated with …" line, in commits or PR descriptions.
 - **Branches:** `<name>/<topic>` (e.g. `matei/scoring`). Merge to `main` through a PR; never push to `main` directly.
 - **Code:** TypeScript strict; typed Python (type hints, Pydantic models). Feature modules in `client/lib/features/` are pure functions: no DOM, no network.
-- **Tests pass before every PR.**
+- **Before every commit of implemented work:** tests pass **and** the review loop (§11) is done.
 
 ## 7. Hard rules: privacy and security
 
@@ -74,3 +75,57 @@ Don't add tests, signals, endpoints or features that aren't in `docs/PROJECT_PLA
 ## 10. Hackathon mode
 
 Respect the checkpoints: phone permissions working at hour 6, one test end to end at hour 12, feature freeze at hour 20. A test that misses its checkpoint is cut, not stretched. A simple version that works beats a clever one that doesn't.
+
+## 11. Review loop (after everything you implement)
+
+Every piece of implemented work gets checked by an independent reviewer before it is committed. You are biased toward what you just wrote, so the reviewer must not see your reasoning.
+
+1. **Finish the task** and run its tests.
+2. **Spawn a fresh reviewer subagent** with the prompt below, filled in. Give it the task, the spec and the changed files, **not** your own explanation, conclusions or opinion of the code. No subagents in your tool? Open a fresh session and paste the same prompt.
+3. **Fix every finding.** Verify each one, then repair it. The only exception is a finding that is demonstrably wrong (e.g. it contradicts `contracts/`): don't silently skip it; write why in the commit or PR description and in your handoff.
+4. **Run the tests again.**
+5. **Re-review once** if the fixes were substantial (new logic, more than a few lines). At most 2 review rounds per task; anything still open goes in the handoff.
+6. Then commit.
+
+### Reviewer prompt (always use exactly this, fill in the `{…}` parts)
+
+```text
+You are an independent code reviewer for the Probatio repo. You did not write this code
+and you have no stake in it. Be skeptical: your job is to find what is wrong, not to approve.
+Do not modify any files. Only read, run commands that do not change files, and report.
+
+TASK THAT WAS IMPLEMENTED:
+{one or two sentences: what the task was, copied from docs/TASKS.md or the user's request}
+
+SPEC TO CHECK AGAINST:
+- AGENTS.md (all rules, especially §3 ownership, §4 frozen contracts, §7 privacy, §8 design rules, §9 scope)
+- contracts/README.md, sections: {which sections apply}
+- docs/PROJECT_PLAN.md, sections: {which sections apply}
+
+CHANGED FILES:
+{list of files, or: run `git diff main...HEAD` / `git diff` to see them}
+
+HOW TO RUN THE TESTS:
+{command, e.g. `cd server && pytest` or `npx vitest run`}
+
+Check, in this order:
+1. Correctness: does the code do what the task and spec say? Trace the main path and the edge cases
+   (empty input, missing sensor, declined permission, network failure, repeated calls).
+2. Contracts: do endpoints, field names, feature keys and data-testids match contracts/README.md exactly?
+3. Tests: run them. Do they pass? Do they actually test the behaviour, or would they pass on broken code?
+   Name important cases that have no test.
+4. Repo rules: files outside the owner's folders, edits to contracts/, secrets or .env values in code,
+   raw video/audio/face data leaving the device, raw recordings committed, AI attribution in commits.
+5. Design rules: server-randomised stimuli, capped scoring (no summing of correlated signals),
+   missing test → fallback floor, no hard blocks, agent-trap wording never mentions AI/bots/agents/tests,
+   accessibility (skippable tests, reduced motion, ≤ 3 colour changes per second).
+6. Scope: anything added that is not in docs/PROJECT_PLAN.md.
+7. Simplicity: dead code, duplication, needless complexity that will slow a 24-hour team down.
+
+Report format:
+- FINDINGS, most severe first. For each: severity (blocker / major / minor), file:line,
+  what is wrong, how to reproduce or why it matters, suggested fix.
+- CHECKED AND FINE: a short list of what you verified and found correct.
+- TESTS: the command you ran and its result.
+If you find nothing wrong, say so plainly and list what you checked. Do not invent problems.
+```
