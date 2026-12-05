@@ -60,6 +60,7 @@ class Store(Protocol):
     def set_challenge(self, session_id: str, challenge: bytes | None, kind: str | None) -> None: ...
     def mark_passkey(self, session_id: str, credential_id: str, signed_in: bool) -> None: ...
     def leaderboard(self, limit: int) -> list[dict[str, Any]]: ...
+    def stage(self, limit: int) -> list[dict[str, Any]]: ...
     def add_device(self, dev: DeviceRecord) -> None: ...
     def get_device(self, credential_id: str) -> DeviceRecord | None: ...
     def update_sign_count(self, credential_id: str, sign_count: int) -> None: ...
@@ -132,6 +133,16 @@ class MemoryStore:
         done.sort(key=lambda s: -s.decision["humanness"])  # type: ignore[index]
         return [{"nickname": s.nickname, "humanness": s.decision["humanness"], "actor": s.actor}  # type: ignore[index]
                 for s in done[:limit]]
+
+    def stage(self, limit: int) -> list[dict[str, Any]]:
+        """Finished sessions with an actor, newest first (contracts §1, GET /stage)."""
+        with self._lock:
+            done = [s for s in self._sessions.values() if s.actor and s.finished_at and s.decision]
+            done.sort(key=lambda s: s.id)                                              # ties: same order as PgStore
+            done.sort(key=lambda s: s.finished_at, reverse=True)  # type: ignore[arg-type, return-value]  # stable
+            return [{"nickname": s.nickname, "actor": s.actor, "humanness": s.decision["humanness"],  # type: ignore[index]
+                     "decision": s.decision["decision"], "families": dict(s.decision["families"])}  # type: ignore[index]
+                    for s in done[:limit]]
 
     def add_device(self, dev: DeviceRecord) -> None:
         with self._lock:
