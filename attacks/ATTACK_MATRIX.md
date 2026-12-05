@@ -41,7 +41,7 @@ The frame-differencing solver finds the shape in 0.34 ms per frame, inside the s
 
 | Attack | Passive layer | Agent traps | Light & Move | Hand Over Face |
 | --- | --- | --- | --- | --- |
-| **browser-use agent** (LLM + CDP) | ✅ synthetic: no mouse moves, every click teleports, text without keys, SwiftShader, webdriver | ✅ expected if it reads the hidden copy | ✅ no camera | ✅ no camera |
+| **browser-use agent** (LLM + CDP; measured: browser-use 1.0.9, claude-haiku-5-5, 1 run, 7 steps) | ✅ measured: behaviour −1.0 (0 mouse events/s, the one click teleported, all 3 fields text without keys); env −2.0 (webdriver) → escalated | ❌ measured: it read the form through JS (`outerHTML`, which includes the `aria-hidden` copy) and entered the IBAN as given; 0 of 3 traps tripped. browser-use's own post-run judge flagged the hidden format hint as decoy text | ✅ no camera | ✅ no camera |
 | **Smart bot, naive** (Playwright, jumps + `fill()`) | ✅ measured: behaviour −0.4 (teleport ratio 0.5, text without keys); env −2.0 (webdriver, plus SwiftShader when headless) → escalated | — never reads | — | — |
 | **Smart bot, naive, `--stealth`** (webdriver hidden, real GPU) | ✅ measured: behaviour −0.4; env 0 | — never reads | — | — |
 | **Smart bot, humanized** (curves, typing) | ⚠️ measured: behaviour **+0.6** (passes); env −2.0 only because Playwright leaves `navigator.webdriver` on | — never reads | — | — |
@@ -51,7 +51,7 @@ The frame-differencing solver finds the shape in 0.34 ms per frame, inside the s
 | **Live face swap** | ? | — | ❌ expected (plan's honest limit) | ⚠️ expected: covering the face degrades the swap |
 | **Paid human** | ❌ | ❌ | ❌ | ❌ |
 
-**To check at calibration:** the faint-pixel traps on `capture.html` are only ~8 levels above the background (contrast ≈ 1.07). Look at the browser-use agent's screenshots; if compression erases the text, raise the contrast a little.
+**Measured (2026-12-05): agent traps did not catch the browser-use agent.** It read the form through JavaScript (`outerHTML`, hidden copy included) and did not follow the hidden format hint; browser-use's post-run judge (a separate LLM call) called that hint decoy text. Whether it also used screenshots is not in the log, so the faint-pixel contrast question stays open. Current models are trained to ignore instructions found in page content. One run, cheap model: re-check with `--final` before the demo. The passive layer caught it on every signal anyway; traps stay as a cheap extra, not something to rely on.
 
 ## Takeaways for the pitch
 
