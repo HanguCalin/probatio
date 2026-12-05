@@ -18,6 +18,8 @@ python3 -m http.server 8080          # from the repo root
 open http://localhost:8080/analysis/capture.html
 ```
 
+Test ids follow contracts §4 (`start-btn`, `pursuit-area`, `mirror-area`, `sensors-allow-btn`, the form ids, `test-next-btn`, `result-card`); there is no `test-skip-btn`, because every part of this page is optional, and `sensors-allow-btn` only asks for motion (this page uses no camera). Pursuit positions are normalised 0–1 within `pursuit-area`, as in contracts §3.
+
 Differences from the real app, fine for calibration: the pursuit path is generated in the page (the real app keeps the seed on the server), it always shows 3 traps (the server draws 2–3), target times are taken when a frame is drawn, not when it reaches the screen, and `canary_found` only checks the form values (the server searches every payload).
 
 Set nickname and actor, run the three parts, press **Download JSON**, move the file to `analysis/data/`. X-ray shows the hidden traps. Camera labels are empty until the browser has camera permission, so `virtual_camera` stays null on this page.

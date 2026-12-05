@@ -46,7 +46,7 @@
           <option value="replay">replay</option>
         </select>
       </label>
-      <button type="button" id="motionBtn">Enable motion sensors</button>
+      <button type="button" id="motionBtn" data-testid="sensors-allow-btn">Enable motion sensors</button>
       <label style="flex-direction:row; display:flex; gap:6px; align-items:center;"><input type="checkbox" id="xray" style="min-height:auto" /> X-ray (show traps)</label>
     </div>
   </header>
@@ -69,7 +69,7 @@
       <button type="button" class="primary" id="mirrorStart">Start Mirror Hand</button>
       <span class="status" id="mirrorStatus">ready</span>
     </div>
-    <canvas id="mirrorCanvas" class="stage" width="512" height="512"></canvas>
+    <canvas id="mirrorCanvas" class="stage" width="512" height="512" data-testid="mirror-area"></canvas>
   </section>
 
   <section id="formSection">
@@ -184,7 +184,10 @@
 
     const onMove = e => {
       const r = pc.getBoundingClientRect();
-      pointer.push({ t: Math.round((performance.now() - start) * 10) / 10, x: ((e.clientX - r.left) / r.width) * N, y: ((e.clientY - r.top) / r.height) * N, type: e.pointerType, event: 'move' });
+      // normalised 0–1 within pursuit-area, like the contract's path (contracts/README.md §3)
+      const x = (e.clientX - r.left - pc.clientLeft) / pc.clientWidth; // inside the 1 px border = the drawn frame
+      const y = (e.clientY - r.top - pc.clientTop) / pc.clientHeight;
+      pointer.push({ t: Math.round((performance.now() - start) * 10) / 10, x, y, type: e.pointerType, event: 'move' });
     };
     pc.addEventListener('pointermove', onMove);
 
@@ -202,7 +205,7 @@
       if (t - lastFrame >= 1000 / 30) { // ~30 fps like the server stream
         lastFrame = t;
         const p = path.at(t);
-        target.push({ t: Math.round(t * 10) / 10, x: p.x, y: p.y });
+        target.push({ t: Math.round(t * 10) / 10, x: p.x / N, y: p.y / N });
         const d = img.data;
         // ~2% background flicker so plain frame differencing is not perfectly clean
         for (let k = 0; k < 1300; k++) { const i = Math.floor(rng() * N * N); bg[i] ^= 1; }
