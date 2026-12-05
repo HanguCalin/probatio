@@ -50,6 +50,7 @@ class DeviceRecord:
 
 
 class Store(Protocol):
+    def ping(self) -> None: ...  # raises if the database can't be reached
     def create_session(self, rec: SessionRecord) -> None: ...
     def get_session(self, session_id: str) -> SessionRecord | None: ...
     def add_result(self, session_id: str, test: str, features: dict[str, Any], client_duration_ms: float) -> bool: ...
@@ -72,6 +73,9 @@ class MemoryStore:
         self._lock = threading.Lock()
         self._sessions: dict[str, SessionRecord] = {}
         self._devices: dict[str, DeviceRecord] = {}
+
+    def ping(self) -> None:
+        pass
 
     def create_session(self, rec: SessionRecord) -> None:
         with self._lock:

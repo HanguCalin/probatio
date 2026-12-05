@@ -1,0 +1,28 @@
+# Render Blueprint for the API (server/). The client is deployed separately, on Vercel.
+# No values for secrets or URLs here: every `sync: false` variable is filled in once in the
+# Render dashboard (Render asks for them when the Blueprint is created). See server/README.md.
+services:
+  - type: web
+    name: probatio-api
+    runtime: python
+    plan: free
+    region: frankfurt            # next to Neon (eu-central-1)
+    rootDir: server
+    # The free plan has no pre-deploy step, so migrations run in the build:
+    # a deploy never starts on a database that is missing a migration.
+    buildCommand: pip install -r requirements.txt && python migrate.py
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health     # also wakes Neon (see main.py)
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: DATABASE_URL        # Neon `main` branch, pooled connection string
+        sync: false
+      - key: CORS_ORIGINS        # the Vercel URL, e.g. https://<app>.vercel.app (comma-separated if several)
+        sync: false
+      - key: WEBAUTHN_RP_ID      # the Vercel hostname only, no scheme
+        sync: false
+      - key: WEBAUTHN_ORIGIN     # the Vercel URL, with https://
+        sync: false
+      - key: CALIBRATION_MODE    # true also for the demo (contracts §7): `actor` is stored and /stage has data
+        value: "true"

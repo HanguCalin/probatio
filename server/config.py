@@ -9,7 +9,8 @@ ROOT_ENV = Path(__file__).resolve().parent.parent / ".env"
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=ROOT_ENV, extra="ignore")
+    # env_ignore_empty: a variable left blank (e.g. in the Render dashboard) means "use the default", not a crash.
+    model_config = SettingsConfigDict(env_file=ROOT_ENV, extra="ignore", env_ignore_empty=True)
 
     database_url: str = ""
     cors_origins: str = "http://localhost:3000"

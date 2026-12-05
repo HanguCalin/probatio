@@ -2,7 +2,7 @@
 
 Everyone works in parallel. The only shared dependency is `contracts/`, drafted by Calin in the first hour and agreed by all three. After that, nobody waits for anybody.
 
-**Folder ownership:** `client/` = Calin · `client/lib/features/` = Tudor · `server/` = Matei (except the frame streamer, Calin) · `attacks/`, `analysis/` = Tudor · `contracts/` = shared, changed only when all three agree.
+**Folder ownership:** `client/` = Calin · `client/lib/features/` = Tudor · `server/` = Matei (incl. the pursuit frame streamer) · `attacks/`, `analysis/` = Tudor · `contracts/` = shared, changed only when all three agree.
 
 **Secrets:** real keys and connection strings live only in your local `.env` (never committed). Variable names are in `.env.example`.
 
@@ -25,7 +25,7 @@ Everyone works in parallel. The only shared dependency is `contracts/`, drafted 
 
 - [x] **Neon:** create project `probatio`, region EU (Frankfurt). Create branches `main` (demo), `matei-dev`, `tudor-dev`. Copy each branch's **pooled** connection string (host contains `-pooler`) and send it privately to its owner
 - [x] **GitHub:** invite Matei and Tudor. Protecting `main` is not possible on a free private repo, so "PRs only, never push to `main`" is a team rule (AGENTS.md §6)
-- [ ] **HTTPS:** Cloudflare Tunnel (`cloudflared tunnel --url http://localhost:3000`) for quick HTTPS to a laptop, or a Render/Fly deploy for the server
+- [ ] **HTTPS:** Cloudflare Tunnel (`cloudflared tunnel --url http://localhost:3000`) for quick HTTPS to a laptop; the deployed client goes on Vercel (the server's Render deploy is Matei's)
 - [ ] **LLM API key** (Anthropic, `LLM_API_KEY`): **Calin's job.** Calin creates and owns the key; the browser-use bot uses it. **Budget: about $7 prepaid in total, no top-ups**, so keep bot runs few and short
 - [ ] Keep `.env.example` up to date when you add a variable
 
@@ -43,7 +43,7 @@ Everyone works in parallel. The only shared dependency is `contracts/`, drafted 
 
 ### Tests (end to end)
 
-- [ ] **Motion-Noise Pursuit:** WebSocket frame streamer in `server/challenges.py` (1-bit 256×256, ~30 fps, path from the session's random seed) + client UI with per-frame timestamps; features via Tudor's `pursuit.js`
+- [ ] **Motion-Noise Pursuit:** client UI with per-frame timestamps, on Matei's frame streamer (`contracts/` §3); features via Tudor's `pursuit.js`
 - [ ] **Light & Move:** MediaPipe face, colour schedule rendering, skin-colour sampling, motion samples, sync features
 - [ ] **Hand Over Face:** MediaPipe Hand + Face Landmarker, command prompts from the server, onset delay, gesture check, landmark-glitch check (laptop first)
 - [ ] **Mirror Hand:** UI only; features via Tudor's `mirrorHand.js`
@@ -52,7 +52,7 @@ Everyone works in parallel. The only shared dependency is `contracts/`, drafted 
 
 - [ ] Swap mocks for the real API
 - [ ] Import Tudor's feature modules
-- [ ] Deploy; HTTPS on all phones
+- [ ] Deploy the client on Vercel; send Matei the URL (CORS, passkeys) and paste the Neon `main` string into Render; HTTPS on all phones
 - [ ] Backup video of every demo segment
 
 ---
@@ -73,6 +73,8 @@ Everyone works in parallel. The only shared dependency is `contracts/`, drafted 
 - [ ] **Passkeys** (py_webauthn): register/auth options + verify; unit tests now, real test later with Chrome's virtual authenticator
 - [ ] Returning-device rule: known passkey device with good history → fewer tests in the plan
 - [ ] After H16: apply calibrated weights from Tudor
+- [ ] **Pursuit frame streamer** (`server/challenges.py`, moved from Calin): `WS /sessions/{id}/pursuit`, 1-bit 256×256, ~30 fps, path from the session's random seed; spec in `contracts/` §3. Starts once Matei and Tudor approve §3
+- [ ] **Deploy** on Render (`render.yaml`): migrations in the build, `/health` also wakes the server and Neon; values set in the Render dashboard
 
 **Done when:** every endpoint in `contracts/` works in `/docs`, tests pass, and the scoring tests pass with Tudor's example JSON.
 

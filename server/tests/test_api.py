@@ -1,7 +1,10 @@
+import asyncio
+
+import pytest
 from fastapi.testclient import TestClient
 
 from main import create_app
-from store import DeviceRecord
+from store import DeviceRecord, MemoryStore
 from tests.conftest import make_settings
 from tests.examples import BOT, BOT_PASSIVE, HUMAN, HUMAN_PASSIVE
 
@@ -29,6 +32,63 @@ def play(client, s, results, passive, trap_fields=None):
 
 def test_health(client):
     assert client.get("/health").json() == {"ok": True}
+
+
+class PingStore(MemoryStore):
+    def __init__(self, fail: bool) -> None:
+        super().__init__()
+        self.fail, self.pings = fail, 0
+
+    def ping(self) -> None:
+        self.pings += 1
+        if self.fail:
+            raise ConnectionError("db-host.example is unreachable")
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_health_wakes_the_database_but_never_fails(fail, caplog):
+    store = PingStore(fail)
+    with TestClient(create_app(make_settings(), store)) as c:
+        r = c.get("/health")
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    assert store.pings == 1
+    assert ("ConnectionError" in caplog.text) is fail
+    assert "db-host" not in caplog.text          # our warning names the error type, not its message
+
+
+def test_health_pings_only_after_the_response_is_sent():
+    # A slow Neon wake-up must never delay Render's health check: the ping runs after the body is sent.
+    events: list[str] = []
+
+    class OrderStore(MemoryStore):
+        def ping(self) -> None:
+            events.append("ping")
+
+    app = create_app(make_settings(), OrderStore())
+    with TestClient(app):                        # runs the lifespan, which installs the store
+        async def call() -> None:
+            scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "GET",
+                     "scheme": "http", "path": "/health", "raw_path": b"/health", "root_path": "",
+                     "query_string": b"", "headers": [], "client": ("test", 1), "server": ("test", 80)}
+
+            async def receive():
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            async def send(message):
+                if message["type"] == "http.response.body":
+                    events.append("sent")
+
+            await app(scope, receive, send)
+
+        asyncio.run(call())
+    assert events == ["sent", "ping"]
+
+
+def test_blank_env_values_fall_back_to_defaults(monkeypatch):
+    monkeypatch.setenv("CALIBRATION_MODE", "")
+    monkeypatch.setenv("SESSION_TTL_S", "")
+    s = make_settings()
+    assert s.calibration_mode is False and s.session_ttl_s == 15 * 60
 
 
 def test_session_shape(client):

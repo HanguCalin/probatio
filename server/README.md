@@ -1,4 +1,4 @@
-# server/ (owner: Matei; frame streamer: Calin)
+# server/ (owner: Matei)
 
 FastAPI + Neon (Postgres): sessions, nonces, random test plans, results, scoring, passkeys, canary check, leaderboard.
 Endpoints and shapes: [`contracts/README.md`](../contracts/README.md) §1.
@@ -58,7 +58,22 @@ pytest                            # all tests; the Postgres ones use an embedded
 | `store.py` / `pg_store.py` | In-memory store / Postgres store (same methods) |
 | `migrations/` + `migrate.py` | Schema (`devices`, `sessions`, `results`, `decisions` incl. per-signal scores, `leaderboard` view) |
 | `seed.py` | Fake human and bot sessions |
-| `challenges.py` | Pursuit frame streamer, **Calin** (not created yet) |
+| `challenges.py` | Pursuit frame streamer (not created yet) |
+
+## Deploy (Render)
+
+The API runs on Render's free plan from [`render.yaml`](../render.yaml) at the repo root; the client runs on Vercel.
+
+1. Render → **New → Blueprint** → this repo. It creates `probatio-api` (Python 3.12, Frankfurt, root `server/`).
+   `CALIBRATION_MODE` is fixed to `true` in the file: the demo needs it (contracts §7, so `/stage` has labelled sessions).
+2. Render asks for the variables marked `sync: false`. Values go **only** in the Render dashboard, never in the repo or chat:
+   - `DATABASE_URL`: the Neon **`main`** branch, pooled string (Calin pastes it).
+   - `CORS_ORIGINS` and `WEBAUTHN_ORIGIN`: the Vercel URL, with `https://`.
+   - `WEBAUTHN_RP_ID`: the Vercel hostname only (passkeys belong to the page's hostname, not the API's).
+3. Each build runs `python migrate.py` against that database (the free plan has no pre-deploy step). No `DATABASE_URL` → the build fails on purpose, instead of a deploy that silently runs on the in-memory store.
+4. Client side (Vercel): `NEXT_PUBLIC_API_BASE_URL=https://<service>.onrender.com`, `NEXT_PUBLIC_WS_BASE_URL=wss://<service>.onrender.com`.
+
+**Cold starts.** The free plan sleeps after ~15 min without traffic (the first request then takes up to about a minute), and Neon suspends its compute too. `GET /health` answers `{ "ok": true }` at once and pings the database right after, so one call wakes both: have the client call it when a page opens, and open the site a few minutes before the demo.
 
 ## Calibration (H16, with Tudor)
 
