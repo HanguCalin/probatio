@@ -1,6 +1,18 @@
 // /bank scene logic (contracts §6): pure functions, no DOM, no network.
 import type { Actor, Session, SessionStatus } from "@/lib/api/types";
 
+/**
+ * The invoice the form asks for. Keep in sync with analysis/capture.html, attacks/smart_bot.py (FORM)
+ * and attacks/browser_use_agent.py (TASK): the bots type exactly these values.
+ * The amount has decimals and is above €1,000, so a person copying it never types a whole number
+ * (the hidden `format_no_decimals` rule) and the `ref_routing` hint (above €1,000) still applies.
+ */
+export const PAYMENT_REQUEST = {
+  amount: "1,249.90",
+  iban: "DE89 3704 0044 0532 0130 00",
+  reference: "Invoice 2026-114",
+} as const;
+
 /** Sessions expire 15 minutes after creation (contracts §1). */
 export const SESSION_LIFETIME_MS = 15 * 60 * 1000;
 /** The laptop polls the customer's session every second (contracts §6 step 5). */

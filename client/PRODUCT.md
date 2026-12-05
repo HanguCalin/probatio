@@ -56,7 +56,7 @@ Thesis: in 2080 you can't prove you're human. You can only make faking it expens
 
 ## Product Principles
 
-1. Look for human imperfection: lag, overshoot, corrections are the evidence, not mistakes.
+1. Look for human imperfection: lag, overshoot and uneven error are the evidence, not mistakes.
 2. Explain every score: each result shows which signals moved it and why.
 3. Never a dead end: a declined or failed test routes to a step-up or fallback, never a silent block.
 4. Honest about limits: show what our own bots can beat.
