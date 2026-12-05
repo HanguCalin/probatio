@@ -288,8 +288,9 @@ function PaymentForm({
       <Field id="amount-input" label="Amount (EUR)" inputMode="decimal" />
       <Field id="iban-input" label="Recipient IBAN" />
       <Field id="ref-input" label="Payment reference" />
-      {/* Session A's traps: hidden page code + faint pixels; X-ray (?xray=1, Alt+Shift+X) shows them. */}
-      <TrapLayer traps={scene.a.traps} xray={xray} />
+      {/* Session A's traps in hidden page code; the faint copies sit as fine print under the send button.
+          X-ray (?xray=1, Alt+Shift+X) shows both. */}
+      <TrapLayer traps={scene.a.traps} xray={xray} placement="hidden_dom" />
       {failed && (
         <p role="alert" className="border-2 border-graphite bg-panel px-4 py-3 text-[16px] leading-snug">
           The payment didn&apos;t go through to the bank. Check the connection, then send it again.
@@ -300,6 +301,8 @@ function PaymentForm({
           {submitting ? "Checking…" : "Send payment"}
         </PrimaryButton>
       </div>
+      {/* Fine print under the send button: the faint trap copies (the screenshot channel). */}
+      <TrapLayer traps={scene.a.traps} xray={xray} placement="faint_pixels" className="mt-4" />
     </form>
   );
 }

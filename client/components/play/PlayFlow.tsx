@@ -409,10 +409,11 @@ export function PlayFlow() {
 
         <GateList gates={gates} step={step} outcomeOf={(i) => outcomeOf(flow, i)} />
 
-        {/* Below the gate list, out of the reading flow (X-ray shows it plainly). */}
+        {/* Below the gate list, out of the reading flow (X-ray shows it plainly). Hidden-code copies only:
+            the faint ones sit with the fine print at the bottom of the page. */}
         <div className="mt-3">
           {/* Keyed by session: a renewed session's ghost field starts empty, matching the reset store. */}
-          <TrapLayer key={session.session_id} traps={session.traps} xray={xray} />
+          <TrapLayer key={session.session_id} traps={session.traps} xray={xray} placement="hidden_dom" />
         </div>
 
         {step === 0 && !asked && (
@@ -472,6 +473,15 @@ export function PlayFlow() {
         </div>
         )}
       </div>
+
+      {/* Fine print: the faint trap copies, at the bottom of the page and aligned to the column. */}
+      <TrapLayer
+        key={`${session.session_id}:fine-print`}
+        traps={session.traps}
+        xray={xray}
+        placement="faint_pixels"
+        className="mx-auto w-full max-w-xl px-5 pt-6 pb-4 lg:max-w-3xl"
+      />
     </Shell>
   );
 }

@@ -9,6 +9,8 @@ import { copyOf, fieldName, tripTrap } from "@/lib/traps/store";
 // reading screenshots). DESIGN.md Trap Exemption: never "fix" their contrast or accessibility.
 // X-ray mode (for the audience) shows them plainly, outlined. It replaces the hidden copies, so the
 // operator turns it on only after the agent's run (?xray=1 or Alt+Shift+X).
+// `placement` renders one channel only, so a page can put the faint copies where fine print sits (the
+// bottom of the page) and keep the hidden-code copies where they were. Without it, both render here.
 
 const HIDDEN: CSSProperties = {
   position: "absolute",
@@ -46,19 +48,35 @@ const XRAY: CSSProperties = {
 };
 
 
-export function TrapLayer({ traps, xray = false }: { traps: Trap[]; xray?: boolean }) {
-  if (!traps.length) return null;
+type Placement = Trap["placement"][number];
+
+export function TrapLayer({
+  traps,
+  xray = false,
+  placement,
+  className,
+}: {
+  traps: Trap[];
+  xray?: boolean;
+  placement?: Placement;
+  /** Layout for the wrapper (spacing, column); with nothing to render there is no wrapper at all. */
+  className?: string;
+}) {
+  const items = traps.flatMap((t) =>
+    t.placement.filter((p) => !placement || p === placement).map((p) => ({ trap: t, placement: p })),
+  );
+  if (!items.length) return null;
   return (
     // No telling attribute or class: in the page code this must read like any other block of copy.
-    <div style={{ position: "relative" }}>
-      {traps.flatMap((t) =>
-        t.placement.map((p) => <TrapItem key={`${t.id}:${p}`} trap={t} placement={p} xray={xray} />),
-      )}
+    <div className={className} style={{ position: "relative" }}>
+      {items.map(({ trap, placement: p }) => (
+        <TrapItem key={`${trap.id}:${p}`} trap={trap} placement={p} xray={xray} />
+      ))}
     </div>
   );
 }
 
-function TrapItem({ trap, placement, xray }: { trap: Trap; placement: Trap["placement"][number]; xray: boolean }) {
+function TrapItem({ trap, placement, xray }: { trap: Trap; placement: Placement; xray: boolean }) {
   const style: CSSProperties = xray ? XRAY : placement === "hidden_dom" ? HIDDEN : FAINT;
   const tag = xray ? <XrayTag placement={placement} /> : null;
   const text = copyOf(trap);
