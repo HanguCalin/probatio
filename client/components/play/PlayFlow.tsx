@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createSession } from "@/lib/api/client";
-import type { Device, Session, TestId } from "@/lib/api/types";
-import { detectDevice, requestCamera, requestMotion, type Access } from "@/lib/permissions";
+import type { CreateSessionBody, Device, Session, TestId } from "@/lib/api/types";
+import { hasAsked, nextOpen, outcomeOf, type FlowState, type Need, type Outcome } from "@/lib/flow";
+import { cameraUnavailableReason, detectDevice, requestCamera, requestMotion, type Access } from "@/lib/permissions";
 import { Pictogram, type PictogramName } from "./Pictogram";
 
-type Outcome = "cleared" | "skipped";
+/** The server expires sessions after 15 min (server/config.py); renew one older than this on Start. */
+const SESSION_MAX_AGE_MS = 10 * 60 * 1000;
 
-type Need = "camera" | "motion";
+const sessionBody = (device: Device): CreateSessionBody => ({ trigger: "login", risk: "low", device });
 
 type Gate = {
   name: string;
@@ -56,6 +58,7 @@ function accessGate(device: Device): Gate {
 export function PlayFlow() {
   const [device, setDevice] = useState<Device | null>(null);
   const [session, setSession] = useState<Session | null>(null);
+  const [sessionAt, setSessionAt] = useState(0);
   const [loadError, setLoadError] = useState(false);
   const [step, setStep] = useState(0); // 0 = access gate, 1..n = tests, n+1 = done
   const [camera, setCamera] = useState<Access>("idle");
@@ -68,11 +71,12 @@ export function PlayFlow() {
   useEffect(() => {
     let cancelled = false;
     const d = detectDevice();
-    createSession({ trigger: "login", risk: "low", device: d })
+    createSession(sessionBody(d))
       .then((s) => {
         if (cancelled) return;
         setDevice(d);
         setSession(s);
+        setSessionAt(Date.now());
       })
       .catch((err) => {
         console.error(err);
@@ -83,12 +87,45 @@ export function PlayFlow() {
     };
   }, [run]);
 
+  // When the buttons swap (Start → access result → tests), the focused button unmounts and focus would
+  // fall back to <body>. Hand it to the new first button, but never steal focus the user put elsewhere.
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const viewKey = `${session?.session_id}:${step}:${hasAsked({ camera })}`;
+  const lastViewKey = useRef(viewKey);
+  useEffect(() => {
+    if (lastViewKey.current === viewKey) return;
+    const firstLoad = run === 0 && lastViewKey.current.startsWith("undefined:");
+    lastViewKey.current = viewKey;
+    if (firstLoad) return; // the page just opened: leave focus where the browser put it
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    actionsRef.current?.querySelector<HTMLButtonElement>("button:not([disabled])")?.focus();
+  }, [viewKey, run]);
+
+  // Back to a clean first gate: no session (the loading screen shows), nothing asked, nothing decided.
+  function resetFlow() {
+    setSession(null);
+    setStep(0);
+    setCamera("idle");
+    setMotion("idle");
+    setOutcomes({});
+  }
+
+  function retry() {
+    resetFlow();
+    setLoadError(false);
+    setRun((r) => r + 1);
+  }
+
   if (loadError) {
     return (
       <Shell head={<Head status={null} />}>
         <div className="mx-auto w-full max-w-xl px-5 pt-8">
           <h1 className="text-[28px] font-extrabold leading-tight">We couldn&apos;t start the check</h1>
-          <p className="mt-3 text-[17px] leading-relaxed">The server didn&apos;t answer. Check your connection, then reload this page.</p>
+          <p className="mt-3 text-[17px] leading-relaxed">The server didn&apos;t answer. Check your connection, then try again.</p>
+          <div className="mt-6">
+            <PrimaryButton onClick={retry}>Try again</PrimaryButton>
+          </div>
         </div>
       </Shell>
     );
@@ -106,26 +143,16 @@ export function PlayFlow() {
 
   const gates: Gate[] = [accessGate(device), ...session.plan.map((p) => TESTS[p.test])];
   const total = gates.length;
-  const asked = camera !== "idle" && camera !== "asking";
-  const access = { camera: camera === "granted", motion: motion === "granted" };
-
-  // A test whose sensor is unavailable is skipped as soon as access resolves (routes to the fallback later).
-  const blocked = (i: number) => asked && i > 0 && (gates[i].needs ?? []).some((n) => !access[n]);
-  const nextOpen = (from: number) => {
-    let i = from + 1;
-    while (i < total && blocked(i)) i++;
-    return i;
-  };
-  const outcomeOf = (i: number): Outcome | undefined =>
-    outcomes[i] ?? (blocked(i) ? "skipped" : i === 0 && step === 0 && camera === "granted" ? "cleared" : undefined);
+  const flow: FlowState = { needs: gates.map((g) => g.needs), step, camera, motion, outcomes };
+  const asked = hasAsked(flow);
 
   const done = step >= total;
   const current = done ? null : gates[step];
-  const nextIndex = nextOpen(step);
+  const nextIndex = nextOpen(flow, step);
   const next = nextIndex < total ? gates[nextIndex] : null;
   const testSeconds = Math.max(10, Math.round(session.plan.reduce((s, p) => s + TESTS[p.test].seconds, 0) / 10) * 10);
 
-  async function askAccess() {
+  const askAccess = async () => {
     // Motion first and synchronously: iOS only allows it directly inside the tap. Elsewhere the motion
     // probe waits until the camera prompt is answered, so a slow answer can't make it time out.
     let cameraSettled = () => {};
@@ -134,24 +161,29 @@ export function PlayFlow() {
     const cameraResult = requestCamera().finally(cameraSettled);
     setCamera("asking");
     setMotion("asking");
+    // A page left open past the server's session lifetime gets a fresh session before the tests start.
+    const renewed = Date.now() - sessionAt > SESSION_MAX_AGE_MS ? createSession(sessionBody(device)) : null;
     const [c, m] = await Promise.all([cameraResult, motionResult]);
+    if (renewed) {
+      try {
+        setSession(await renewed);
+        setSessionAt(Date.now());
+      } catch (err) {
+        console.error(err);
+        resetFlow();
+        setLoadError(true);
+        return;
+      }
+    }
     setCamera(c);
     setMotion(m);
-  }
+  };
 
   function advance(outcome: Outcome) {
     setOutcomes((o) => ({ ...o, [step]: outcome }));
     setStep(nextIndex);
   }
 
-  function restart() {
-    setSession(null);
-    setStep(0);
-    setCamera("idle");
-    setMotion("idle");
-    setOutcomes({});
-    setRun((r) => r + 1);
-  }
 
   const status = done
     ? `All ${total} gates done`
@@ -164,12 +196,16 @@ export function PlayFlow() {
       <div className="mx-auto flex w-full max-w-xl flex-1 flex-col px-5 lg:max-w-3xl">
         {step === 0 && !asked && (
           <p className="mt-5 max-w-[40ch] text-[17px] leading-relaxed">
-            A {device === "phone" ? "camera and motion" : "camera"} check, then {session.plan.length} short tests, about{" "}
-            {testSeconds} seconds. We look for the small imperfections only people make.
+            A {device === "phone" ? "camera and motion" : "camera"} check
+            {session.plan.length > 0
+              ? `, then ${session.plan.length} short ${session.plan.length === 1 ? "test" : "tests"}, about ${testSeconds} seconds`
+              : ""}
+            . We look for the small imperfections only people make.
           </p>
         )}
 
-        {step === 0 && asked && <AccessResult device={device} camera={camera} motion={motion} />}
+        {/* Mounted before the answer arrives, so screen readers announce the camera and motion result. */}
+        {step === 0 && <div role="status">{asked && <AccessResult device={device} camera={camera} motion={motion} />}</div>}
 
         {step > 0 && current && (
           <>
@@ -186,7 +222,7 @@ export function PlayFlow() {
           </p>
         )}
 
-        <GateList gates={gates} step={step} outcomeOf={outcomeOf} />
+        <GateList gates={gates} step={step} outcomeOf={(i) => outcomeOf(flow, i)} />
 
         {step === 0 && !asked && (
           <>
@@ -195,7 +231,7 @@ export function PlayFlow() {
           </>
         )}
 
-        <div className="sticky bottom-0 -mx-5 mt-auto border-t-2 border-graphite bg-floor px-5 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] lg:static lg:mx-0 lg:mt-6 lg:border-0 lg:px-0 lg:pt-0">
+        <div ref={actionsRef} className="sticky bottom-0 -mx-5 mt-auto border-t-2 border-graphite bg-floor px-5 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] lg:static lg:mx-0 lg:mt-6 lg:border-0 lg:px-0 lg:pt-0">
           {step === 0 && !asked && (
             <>
               <PrimaryButton testId="start-btn" onClick={askAccess} busy={camera === "asking"}>
@@ -232,7 +268,7 @@ export function PlayFlow() {
             </PrimaryButton>
           )}
 
-          {done && <PrimaryButton onClick={restart}>Run the check again</PrimaryButton>}
+          {done && <PrimaryButton onClick={retry}>Run the check again</PrimaryButton>}
         </div>
       </div>
     </Shell>
@@ -361,6 +397,12 @@ function GateTile({ index, outcome, current }: { index: number; outcome?: Outcom
   );
 }
 
+const CAMERA_UNAVAILABLE: Record<ReturnType<typeof cameraUnavailableReason>, string> = {
+  insecure: "Not available here. The camera only works on a secure (https) page.",
+  no_api: "This browser can't open the camera. Open the page in Chrome or Safari.",
+  no_camera: "No front camera found on this device.",
+};
+
 function AccessResult({ device, camera, motion }: { device: Device; camera: Access; motion: Access }) {
   return (
     <div className="mt-5 flex flex-col gap-3">
@@ -369,7 +411,7 @@ function AccessResult({ device, camera, motion }: { device: Device; camera: Acce
         state={camera}
         help={{
           denied: "Blocked. Allow the camera for this site in your browser settings, then try again.",
-          unavailable: "Not available here. The camera needs a secure (https) page and a front camera.",
+          unavailable: CAMERA_UNAVAILABLE[camera === "unavailable" ? cameraUnavailableReason() : "no_camera"],
         }}
       />
       {device === "phone" && (
