@@ -23,10 +23,10 @@ Everyone works in parallel. The only shared dependency is `contracts/`, drafted 
 
 ### Accounts and infrastructure (do first, hand out access)
 
-- [ ] **Neon:** create project `probatio`, region EU (Frankfurt). Create branches `main` (demo), `matei-dev`, `tudor-dev`. Copy each branch's **pooled** connection string (host contains `-pooler`) and send it privately to its owner
-- [ ] **GitHub:** invite Matei and Tudor; protect `main` (PRs only)
+- [x] **Neon:** create project `probatio`, region EU (Frankfurt). Create branches `main` (demo), `matei-dev`, `tudor-dev`. Copy each branch's **pooled** connection string (host contains `-pooler`) and send it privately to its owner
+- [x] **GitHub:** invite Matei and Tudor. Protecting `main` is not possible on a free private repo, so "PRs only, never push to `main`" is a team rule (AGENTS.md §6)
 - [ ] **HTTPS:** Cloudflare Tunnel (`cloudflared tunnel --url http://localhost:3000`) for quick HTTPS to a laptop, or a Render/Fly deploy for the server
-- [ ] **LLM API key** for browser-use (for Tudor), **with a spending limit**
+- [ ] **LLM API key** (Anthropic, `LLM_API_KEY`): **Calin's job.** Calin creates and owns the key; the browser-use bot uses it. **Budget: about $7 prepaid in total, no top-ups**, so keep bot runs few and short
 - [ ] Keep `.env.example` up to date when you add a variable
 
 ### Frontend
@@ -93,7 +93,7 @@ Everyone works in parallel. The only shared dependency is `contracts/`, drafted 
 
 ### Attacks (`attacks/`)
 
-- [ ] `browser_use_agent.py`: browser-use + LLM key, completes the flow by `data-testid`
+- [ ] `browser_use_agent.py`: browser-use + LLM key (from Calin; **about $7 in total for the whole hackathon**: few, short runs, cheap model while testing), completes the flow by `data-testid`
 - [ ] `smart_bot.py`: Playwright with human-like curved mouse paths and jitter
 - [ ] `frame_diff.py`: frame-differencing solver; first on your own generated noise frames, then Matei's/Calin's stream
 - [ ] `obs_replay.md`: OBS virtual-camera replay setup with a recorded video
