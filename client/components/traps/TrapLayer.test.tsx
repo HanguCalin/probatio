@@ -55,6 +55,23 @@ describe("TrapLayer", () => {
     expect(container.textContent).toMatch(/Faint pixels/);
   });
 
+  it("placement renders one channel only (faint copies go to the page's fine print)", () => {
+    const faint = render(<TrapLayer traps={traps} placement="faint_pixels" />).container;
+    expect(faint.textContent?.match(/RX-7Q4K/g)).toHaveLength(1);
+    expect(faint.querySelector("input, a")).toBeNull();
+    expect((faint.querySelector("p") as HTMLElement).style.position).not.toBe("absolute");
+    cleanup();
+    const hidden = render(<TrapLayer traps={traps} placement="hidden_dom" />).container;
+    expect(hidden.textContent?.match(/RX-7Q4K/g)).toHaveLength(1);
+    expect(hidden.querySelectorAll("a, input")).toHaveLength(2);
+    cleanup();
+    // A placement no trap uses renders nothing (no empty wrapper in the page code).
+    const none: Trap[] = [traps[1]];
+    expect(render(<TrapLayer traps={none} placement="faint_pixels" className="mt-4" />).container.innerHTML).toBe("");
+    cleanup();
+    expect(render(<TrapLayer traps={traps} placement="faint_pixels" className="mt-4" />).container.firstElementChild?.className).toBe("mt-4");
+  });
+
   it("no traps → nothing rendered", () => {
     expect(render(<TrapLayer traps={[]} />).container.innerHTML).toBe("");
   });
