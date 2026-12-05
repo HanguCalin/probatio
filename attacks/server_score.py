@@ -3,9 +3,11 @@
 Usage (from the repo root, with the server's requirements installed in the active Python):
   node attacks/score_pursuit.mjs trace.json > feats.json      # or any file with {"test", "features"}
   python attacks/server_score.py feats.json [more.json ...]
+  python attacks/server_score.py --weights other_weights.json feats.json   (first argument; compare another rule set, e.g. weights_proposed.json)
 
 Each input file holds one object {"test": "...", "features": {...}} or a list of them. A file written
-by score_pursuit.mjs (pursuit features at the top level) is accepted too.
+by score_pursuit.mjs (pursuit features at the top level) is accepted too. Test "passive" scores the
+passive features per family (behaviour, env): strongest positive + strongest negative, as the server does.
 """
 
 from __future__ import annotations
@@ -33,12 +35,29 @@ def items(obj: object) -> list[dict]:
 
 
 def main() -> None:
-    if len(sys.argv) < 2:
+    args = sys.argv[1:]
+    w = None
+    if args[:1] == ["--weights"]:
+        if len(args) < 2:
+            sys.exit(__doc__)
+        w = scoring.load_weights(args[1])
+        args = args[2:]
+    if not args:
         sys.exit(__doc__)
-    for path in sys.argv[1:]:
+    for path in args:
         for item in items(json.loads(Path(path).read_text())):
-            sig = scoring.signal_for_test(item["test"], item["features"])
-            print(f"{item.get('name', path)} [{item['test']}] -> {sig.score:+.1f}")
+            name = item.get("name", path)
+            if item["test"] == "passive":
+                sigs = scoring.passive_signals(item["features"], w)
+                fams = scoring.family_scores(sigs)
+                for fam in scoring.PASSIVE_FAMILIES:
+                    print(f"{name} [passive/{fam}] -> {fams[fam]:+.1f}")
+                    for s in (s for s in sigs if s.family == fam):
+                        for weight, reason in s.reasons:
+                            print(f"    {weight:+.1f}  {reason}")
+                continue
+            sig = scoring.signal_for_test(item["test"], item["features"], w)
+            print(f"{name} [{item['test']}] -> {sig.score:+.1f}")
             for weight, reason in sig.reasons:
                 print(f"    {weight:+.1f}  {reason}")
 

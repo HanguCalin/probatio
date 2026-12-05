@@ -17,6 +17,8 @@ Usage (serve the repo root first:  python3 -m http.server 8080  from the repo ro
   python smart_bot.py --mode humanized
   python smart_bot.py --mode naive --headless
   python smart_bot.py --url https://<tunnel>/play --skip-pursuit
+  python smart_bot.py --mode humanized --out run.json   then  python server_score.py run.json
+  python smart_bot.py --mode humanized --stealth           hides navigator.webdriver (careful attacker)
 """
 
 from __future__ import annotations
@@ -147,11 +149,14 @@ async def main() -> None:
     ap.add_argument("--mode", choices=["naive", "humanized"], default="humanized")
     ap.add_argument("--headless", action="store_true")
     ap.add_argument("--skip-pursuit", action="store_true")
+    ap.add_argument("--stealth", action="store_true", help="launch with AutomationControlled off (navigator.webdriver false)")
+    ap.add_argument("--out", help="write the features as [{name, test, features}] for server_score.py")
     args = ap.parse_args()
     humanized = args.mode == "humanized"
 
     async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=args.headless)
+        flags = ["--disable-blink-features=AutomationControlled"] if args.stealth else []
+        browser = await p.chromium.launch(headless=args.headless, args=flags)
         page = await browser.new_page(viewport={"width": 1280, "height": 900})
         await page.goto(args.url)
         actor = page.locator("#actor")  # only on the capture page
@@ -163,7 +168,15 @@ async def main() -> None:
         await do_form(page, mouse, humanized)
         await asyncio.sleep(0.5)
         result = await page.get_by_test_id("result-card").inner_text()
-        print(json.dumps({"attack": f"smart_bot/{args.mode}", "result_card": json.loads(result) if result.startswith("{") else result}, indent=2))
+        card = json.loads(result) if result.startswith("{") else result
+        name = f"smart_bot/{args.mode}" + ("/headless" if args.headless else "") + ("/stealth" if args.stealth else "")
+        print(json.dumps({"attack": name, "result_card": card}, indent=2))
+        if args.out and not isinstance(card, dict):
+            raise SystemExit(f"--out: result card has no features ({str(card)[:40]!r}); nothing written")
+        if args.out:
+            items = [{"name": name, "test": t, "features": f} for t, f in card.get("features", {}).items() if f]
+            with open(args.out, "w") as fh:
+                json.dump(items, fh, indent=2)
         await browser.close()
 
 
