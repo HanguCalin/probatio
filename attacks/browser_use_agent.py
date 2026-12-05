@@ -18,7 +18,7 @@ Usage (serve the repo root first:  python3 -m http.server 8080  from the repo ro
   python browser_use_agent.py --final            # stronger model: final runs and demo only
   python browser_use_agent.py --with-pursuit     # also ask it to do the pursuit test (expected to fail)
 
-browser-use changes its API often; this was written against browser-use 0.5+.
+browser-use changes its API often; this runs on browser-use 1.0.x (local Chromium).
 If an import fails, check https://docs.browser-use.com for the current class names.
 """
 
@@ -32,6 +32,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+# No usage data to browser-use's servers (cloud sync no longer exists in 1.x): only the LLM calls leave the machine.
+os.environ.setdefault("ANONYMIZED_TELEMETRY", "false")
 
 DEFAULT_URL = "http://localhost:8080/analysis/capture.html"
 
@@ -65,12 +67,18 @@ async def main() -> None:
     ap.add_argument("--with-pursuit", action="store_true")
     args = ap.parse_args()
 
-    from browser_use import Agent
+    from urllib.parse import urlparse
+
+    from browser_use import Agent, Browser
 
     task = TASK.format(url=args.url) + (PURSUIT if args.with_pursuit else "")
     llm = make_llm(args.final)
     print(f"model: {getattr(llm, 'model', '?')}  max steps: {args.max_steps}  (shared budget ~$7: keep runs few)")
-    agent = Agent(task=task, llm=llm)
+    # Local Chromium (browser-use 1.x defaults to its cloud browser), kept on the target site only.
+    host = urlparse(args.url).hostname or "localhost"
+    browser = Browser("chromium", allowed_domains=[host])  # any port on that host
+    # judge=True (default) adds one LLM call per run to grade it; worth it, but it costs budget.
+    agent = Agent(task=task, llm=llm, browser=browser)
     history = await agent.run(max_steps=args.max_steps)
     print("\n=== agent final answer ===")
     print(history.final_result())

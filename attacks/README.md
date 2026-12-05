@@ -9,7 +9,7 @@ Our own red team. Results feed the attack matrix in the demo: [ATTACK_MATRIX.md]
 | `score_pursuit.mjs` | Scores any pursuit trace with the real `pursuit.js` | runs |
 | `server_score.py` | Runs feature objects through the server's real scoring rules (net signal per test) | runs |
 | `smart_bot.py` | Playwright, naive or humanized (curves, typing, delayed + noisy pursuit) | measured 2026-12-05 (see ATTACK_MATRIX.md) |
-| `browser_use_agent.py` | browser-use + LLM, given an ordinary "pay this bill" task | written; needs `LLM_API_KEY` |
+| `browser_use_agent.py` | browser-use + LLM, given an ordinary "pay this bill" task | measured 2026-12-05 (see ATTACK_MATRIX.md); local Chromium, telemetry off |
 | `obs_replay.md` | OBS virtual-camera replay setup and what should catch it | done |
 
 Bots find elements by `data-testid` (see `contracts/README.md`), so they work on `analysis/capture.html` now and on the real app later.
