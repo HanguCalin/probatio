@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The test gates and the result screen: registry tests replaced by a stub with complete/skip buttons.
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Session } from "@/lib/api/types";
 import type { TestProps } from "@/components/tests/types";
@@ -97,6 +97,25 @@ afterEach(() => {
 });
 
 describe("PlayFlow test gates and result", () => {
+  it("the logo links to / on the intro and the result, and is plain text from Start until the result", async () => {
+    const logo = () => within(screen.getByRole("banner")).getByText("Probatio");
+    render(<PlayFlow />);
+    fireEvent.click(await screen.findByTestId("start-btn")); // the intro is checked after "Run the check again"
+    expect(logo().closest("a")).toBeNull(); // permission tap
+    fireEvent.click(await screen.findByTestId("sensors-allow-btn"));
+    await screen.findByTestId("test-next-btn");
+    expect(logo().closest("a")).toBeNull(); // access result
+    fireEvent.click(screen.getByTestId("test-next-btn"));
+    await screen.findByText("stub-complete");
+    expect(logo().closest("a")).toBeNull(); // during a test
+    fireEvent.click(screen.getByText("stub-complete"));
+    await screen.findByTestId("result-card");
+    expect(logo().closest("a")?.getAttribute("href")).toBe("/");
+    fireEvent.click(screen.getByRole("button", { name: /Run the check again/ }));
+    await screen.findByTestId("start-btn");
+    expect(logo().closest("a")?.getAttribute("href")).toBe("/");
+  });
+
   it("complete → posts /results, gate Cleared; then /signals before /finish and the result card", async () => {
     await toFirstTest();
     fireEvent.click(screen.getByText("stub-complete"));
@@ -364,6 +383,21 @@ describe("PlayFlow: bank phone join (/play?session=&nonce=, contracts §6 step 4
     await joinAndFinishTests();
     fireEvent.click(await screen.findByTestId("passkey-btn"));
     expect(await screen.findByText("This payment check timed out")).toBeTruthy();
+  });
+
+  it("the logo is plain text on the bank phone, on the intro and through the payment confirmation", async () => {
+    const logo = () => within(screen.getByRole("banner")).getByText("Probatio");
+    window.history.replaceState(null, "", "/play?session=B&nonce=nb");
+    api.joinSession.mockResolvedValue({ kind: "open", session: b });
+    render(<PlayFlow />);
+    await screen.findByTestId("start-btn");
+    expect(logo().closest("a")).toBeNull();
+    fireEvent.click(screen.getByTestId("start-btn"));
+    fireEvent.click(await screen.findByTestId("sensors-allow-btn"));
+    fireEvent.click(await screen.findByTestId("test-next-btn"));
+    fireEvent.click(await screen.findByText("stub-complete"));
+    await screen.findByText("All 2 gates done");
+    expect(logo().closest("a")).toBeNull();
   });
 
   it("B is never swapped for a new session, even when the page is older than the renewal age", async () => {

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Session } from "@/lib/api/types";
 import type { Access } from "@/lib/permissions";
@@ -52,13 +52,70 @@ beforeEach(() => {
   perms.requestCamera.mockResolvedValue("granted");
   perms.requestMotion.mockResolvedValue("unavailable");
 });
+const realScrollIntoView = Element.prototype.scrollIntoView;
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  if (realScrollIntoView) Element.prototype.scrollIntoView = realScrollIntoView;
+  else delete (Element.prototype as Partial<Element>).scrollIntoView;
   api.createSession.mockReset();
 });
 
 describe("PlayFlow", () => {
+  it("the logo links to / on the intro", async () => {
+    render(<PlayFlow />);
+    await startBtn();
+    const logo = within(screen.getByRole("banner")).getByRole("link", { name: "Probatio" });
+    expect(logo.getAttribute("href")).toBe("/");
+  });
+
+  /** jsdom has no layout: make the action bar sticky (phones) or static (lg:) and give it a height. */
+  function fakeBar(position: "sticky" | "static", height: number) {
+    const real = window.getComputedStyle;
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
+      const style = real(el, pseudo);
+      return el instanceof HTMLElement && el.classList.contains("sticky") ? ({ ...style, position } as CSSStyleDeclaration) : style;
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(height);
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = vi.fn(function (this: Element) {
+      scrolled.push(this);
+    });
+    return scrolled;
+  }
+
+  it("phones, camera blocked: the result is scrolled clear of the sticky bar, once per answer", async () => {
+    const scrolled = fakeBar("sticky", 170);
+    perms.requestCamera.mockResolvedValue("denied");
+    render(<PlayFlow />);
+    fireEvent.click(await allowBtn());
+    await screen.findByText("Continue without camera");
+    const status = screen.getByRole("status");
+    await waitFor(() => expect(scrolled).toEqual([status]));
+    expect(status.style.scrollMarginBottom).toBe("170px");
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    // A re-render with the same answer doesn't pull the page back; a new answer (Try again) does.
+    fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
+    await waitFor(() => expect(scrolled).toEqual([status, status]));
+  });
+
+  it("phones, camera allowed: the result is scrolled clear of the sticky bar too", async () => {
+    const scrolled = fakeBar("sticky", 102);
+    render(<PlayFlow />);
+    fireEvent.click(await allowBtn());
+    await screen.findByTestId("test-next-btn");
+    await waitFor(() => expect(scrolled).toEqual([screen.getByRole("status")]));
+  });
+
+  it("desktop (bar not sticky): no scroll margin and no scrolling", async () => {
+    const scrolled = fakeBar("static", 120);
+    render(<PlayFlow />);
+    fireEvent.click(await allowBtn());
+    await screen.findByTestId("test-next-btn");
+    expect(screen.getByRole("status").style.scrollMarginBottom).toBe("");
+    expect(scrolled).toEqual([]);
+  });
+
   it("asks for a session with the detected device and leaves focus alone on first load", async () => {
     render(<PlayFlow />);
     expect(await startBtn()).toBeTruthy();
