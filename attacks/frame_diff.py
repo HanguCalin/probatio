@@ -9,13 +9,19 @@ Usage
   python frame_diff.py --selftest                      # own generated frames, prints accuracy + speed
   python frame_diff.py --selftest --out trace.json     # also writes a pointer trace for pursuit.js
       --cursor exact|humanized                         # how the attacker's cursor follows the estimate
-  python frame_diff.py --ws ws://localhost:8000/sessions/<id>/pursuit   # live stream (needs `websockets`)
+  python frame_diff.py --ws ws://localhost:8000/sessions/<id>/pursuit --nonce <nonce> [--out trace.json]
+                                                       # live stream (contracts/README.md §3; needs `websockets`)
 
 Then score the trace with the real feature module:
   node score_pursuit.mjs trace.json
 
-Frame format (contracts/README.md §3): 8-byte header (uint32 frame index, uint32 server ms,
-little-endian assumed) + 256x256 1-bit frame packed MSB-first (8,192 bytes).
+Stream (contracts/README.md §3): `WS /sessions/{id}/pursuit?nonce=…`, one stream per session.
+Binary frames: 8-byte little-endian header (uint32 frame index, uint32 server ms) + 256x256 1-bit
+frame, rows top to bottom, 32 bytes per row, MSB = leftmost pixel, 1 = white (8,192 bytes).
+After the last frame: one JSON text message {"type": "end", "frames", "path": [{index, x, y}]}
+with the true path normalised 0–1, then close 1000. A close with 1008 means the server refused
+(wrong nonce, finished session, second stream); the tool then exits with code 2. In live mode the solver only sees the frames; the
+end message is used afterwards to measure its accuracy and to write a trace for score_pursuit.mjs.
 """
 
 from __future__ import annotations
@@ -26,6 +32,7 @@ import math
 import struct
 import sys
 import time
+from urllib.parse import quote
 
 import numpy as np
 
@@ -112,7 +119,13 @@ class Solver:
         return float(np.median([p[0] for p in recent])), float(np.median([p[1] for p in recent]))
 
 
+FRAME_BYTES = 8 + N * N // 8
+
+
 def unpack_frame(payload: bytes) -> tuple[int, int, np.ndarray]:
+    """Header + 1-bit frame (contracts §3). Raises ValueError on a message of the wrong size."""
+    if len(payload) != FRAME_BYTES:
+        raise ValueError(f"frame message is {len(payload)} bytes, expected {FRAME_BYTES}")
     index, server_ms = struct.unpack("<II", payload[:8])
     bits = np.unpackbits(np.frombuffer(payload[8 : 8 + N * N // 8], dtype=np.uint8))
     return index, server_ms, bits.reshape(N, N)
@@ -121,10 +134,11 @@ def unpack_frame(payload: bytes) -> tuple[int, int, np.ndarray]:
 # --------------------------------------------------------------------------- cursor
 
 
-def cursor_trace(estimates: list[tuple[float, float, float]], mode: str, seed: int = 1) -> list[dict]:
+def cursor_trace(estimates: list[tuple[float, float, float]], mode: str, seed: int = 1, scale: float = 1.0) -> list[dict]:
     """Turn (t, x, y) estimates into a 60 Hz pointer trace.
     exact:     cursor sits on the estimate (what a lazy attacker does).
-    humanized: 200 ms delay + smooth wandering noise (what a careful attacker does)."""
+    humanized: 200 ms delay + smooth wandering noise (what a careful attacker does).
+    scale: size of one pixel in the estimates' unit (1 for pixels, 1/256 for normalised 0–1)."""
     rng = np.random.default_rng(seed)
     if not estimates:
         return []
@@ -134,17 +148,19 @@ def cursor_trace(estimates: list[tuple[float, float, float]], mode: str, seed: i
     out = []
     nx = ny = 0.0
     t = ts[0]
+    # round to whole frame pixels (1/256 in normalised units), like a pointer on a pixel grid
+    px = (lambda v: round(v)) if scale == 1.0 else (lambda v: round(v / scale) * scale)
     while t <= ts[-1]:
         lag = 200.0 if mode == "humanized" else 0.0
         x = float(np.interp(t - lag, ts, xs))
         y = float(np.interp(t - lag, ts, ys))
         if mode == "humanized":
             a = math.exp(-16.7 / 250)
-            s = 6 * math.sqrt(1 - a * a)
+            s = 6 * scale * math.sqrt(1 - a * a)
             nx = a * nx + s * rng.normal()
             ny = a * ny + s * rng.normal()
             x, y = x + nx, y + ny
-        out.append({"t": round(float(t), 1), "x": round(x), "y": round(y), "type": "mouse", "event": "move"})
+        out.append({"t": round(float(t), 1), "x": px(x), "y": px(y), "type": "mouse", "event": "move"})
         t += 1000 / 60
     return out
 
@@ -177,18 +193,82 @@ def selftest(seed: int, out: str | None, mode: str) -> None:
         print(f"wrote {out}  (score it: node score_pursuit.mjs {out})")
 
 
-async def live(url: str) -> None:
+def with_nonce(url: str, nonce: str | None) -> str:
+    if not nonce:
+        return url
+    if "nonce=" in url:
+        print("warning: the URL already has a nonce; ignoring --nonce", file=sys.stderr)
+        return url
+    return url + ("&" if "?" in url else "?") + "nonce=" + quote(nonce, safe="")
+
+
+async def live(url: str, nonce: str | None, out: str | None, mode: str) -> None:
     try:
         import websockets  # type: ignore
+        from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI  # type: ignore
     except ImportError:
         sys.exit("pip install websockets  (needed for --ws)")
     solver = Solver()
-    async with websockets.connect(url) as ws:
-        async for msg in ws:
-            index, server_ms, frame = unpack_frame(msg)
-            est = solver.step(frame)
-            if est:
-                print(json.dumps({"index": index, "server_ms": server_ms, "x": round(est[0], 1), "y": round(est[1], 1)}))
+    received: dict[int, float] = {}            # frame index -> client receive time (ms)
+    estimates: list[tuple[float, float, float]] = []
+    end: dict | None = None
+    t0 = time.perf_counter()
+    try:
+        async with websockets.connect(with_nonce(url, nonce), max_size=2**22) as ws:
+            async for msg in ws:
+                now = (time.perf_counter() - t0) * 1000
+                if isinstance(msg, str):        # the end message (text), sent after the last frame
+                    try:
+                        data = json.loads(msg)
+                    except ValueError:
+                        print(f"ignoring a text message that is not JSON: {msg[:80]!r}", file=sys.stderr)
+                        continue
+                    if isinstance(data, dict) and data.get("type") == "end":
+                        end = data
+                    continue
+                try:
+                    index, server_ms, frame = unpack_frame(msg)
+                except ValueError as e:
+                    print(f"skipping a bad frame: {e}", file=sys.stderr)
+                    continue
+                received[index] = now
+                est = solver.step(frame)
+                if est:
+                    # frame coordinates (0–255) -> normalised 0–1, like the contract's path
+                    estimates.append((now, est[0] / N, est[1] / N))
+                    print(json.dumps({"index": index, "server_ms": server_ms, "x": round(est[0] / N, 4), "y": round(est[1] / N, 4)}))
+    except ConnectionClosed as e:
+        code = e.rcvd.code if e.rcvd else None
+        why = "refused: wrong nonce, unknown/expired/finished session, or a second stream" if code == 1008 else "closed"
+        print(f"stream {why} (code {code})", file=sys.stderr)
+    except InvalidURI as e:
+        sys.exit(f"bad URL (use ws:// or wss://): {e}")
+    except InvalidHandshake as e:
+        sys.exit(f"the server did not open a WebSocket: {e}")
+    except OSError as e:
+        sys.exit(f"cannot connect: {e}")
+
+    if end is None:
+        # contracts §3: a dropped or refused stream counts as a skipped test; no retry by design
+        print(f"no end message: {len(received)} frames received, nothing written", file=sys.stderr)
+        sys.exit(2)
+    path = [p for p in end.get("path", []) if p.get("index") in received]
+    # Solver accuracy against the true path, both normalised 0–1 (frame = 1.0 wide).
+    xs = np.array([p["x"] for p in path]); ys = np.array([p["y"] for p in path])
+    tt = np.array([received[p["index"]] for p in path])
+    if len(estimates) and len(path):
+        et = np.array([e[0] for e in estimates])
+        ex = np.interp(et, tt, xs); ey = np.interp(et, tt, ys)
+        err = np.hypot(np.array([e[1] for e in estimates]) - ex, np.array([e[2] for e in estimates]) - ey) * N
+        print(f"frames: {end.get('frames')}  received: {len(received)}  solved: {len(estimates)}", file=sys.stderr)
+        print(f"position error: median {np.median(err):.1f} px, 95th pct {np.percentile(err, 95):.1f} px", file=sys.stderr)
+    if out:
+        # target as the contract tells the client to build it: one {t, x, y} per frame, t = received_t
+        target = [{"t": round(received[p["index"]], 1), "x": p["x"], "y": p["y"]} for p in path]
+        pointer = cursor_trace(estimates, mode, scale=1 / N)
+        with open(out, "w") as f:
+            json.dump({"target": target, "pointer": pointer, "attack": f"frame_diff+{mode} (live)"}, f)
+        print(f"wrote {out}  (score it: node score_pursuit.mjs {out})", file=sys.stderr)
 
 
 def main() -> None:
@@ -197,12 +277,13 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--out")
     ap.add_argument("--cursor", choices=["exact", "humanized"], default="exact")
-    ap.add_argument("--ws")
+    ap.add_argument("--ws", help="ws(s)://host/sessions/<id>/pursuit")
+    ap.add_argument("--nonce", help="the session nonce (added as ?nonce=)")
     args = ap.parse_args()
     if args.ws:
         import asyncio
 
-        asyncio.run(live(args.ws))
+        asyncio.run(live(args.ws, args.nonce, args.out, args.cursor))
     elif args.selftest:
         selftest(args.seed, args.out, args.cursor)
     else:
