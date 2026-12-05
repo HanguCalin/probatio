@@ -120,9 +120,12 @@
   addEventListener('pointermove', e => record.passive.pointer.push({ t: now(), x: Math.round(e.clientX), y: Math.round(e.clientY), type: e.pointerType, event: 'move' }), { passive: true });
   addEventListener('pointerdown', e => record.passive.pointer.push({ t: now(), x: Math.round(e.clientX), y: Math.round(e.clientY), type: e.pointerType, event: 'down' }), { passive: true });
   addEventListener('pointerup', e => record.passive.pointer.push({ t: now(), x: Math.round(e.clientX), y: Math.round(e.clientY), type: e.pointerType, event: 'up' }), { passive: true });
-  addEventListener('keydown', e => record.passive.keys.push({ t: now(), event: 'down', field: fieldOf(e.target) }), true);
-  addEventListener('keyup', e => record.passive.keys.push({ t: now(), event: 'up', field: fieldOf(e.target) }), true);
-  addEventListener('input', e => record.passive.inputs.push({ t: now(), field: fieldOf(e.target), inputType: e.inputType || '', length: (e.target.value || '').length }), true);
+  // Keys and inputs in the page's own header (nickname, actor, X-ray, sensors button) are capture metadata,
+  // not part of the session; pointer events there are still recorded (they are ordinary mouse use).
+  const inMeta = el => !!(el && el.closest && el.closest('header'));
+  addEventListener('keydown', e => { if (!inMeta(e.target)) record.passive.keys.push({ t: now(), event: 'down', field: fieldOf(e.target) }); }, true);
+  addEventListener('keyup', e => { if (!inMeta(e.target)) record.passive.keys.push({ t: now(), event: 'up', field: fieldOf(e.target) }); }, true);
+  addEventListener('input', e => { if (!inMeta(e.target)) record.passive.inputs.push({ t: now(), field: fieldOf(e.target), inputType: e.inputType || '', length: (e.target.value || '').length }); }, true);
 
   async function collectEnv() {
     const env = { touch_points: navigator.maxTouchPoints ?? null, webdriver: navigator.webdriver === true, botd: null };
