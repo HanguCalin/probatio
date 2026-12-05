@@ -40,3 +40,58 @@ export type CreateSessionBody = {
   /** Only honoured when the server runs with CALIBRATION_MODE=true. */
   actor?: Actor;
 };
+
+// ---- Everything below: contracts/README.md §1–§3 (v2). ----
+
+export type Decision = "pass" | "step_up" | "escalate";
+export type Family = "motor" | "physical" | "behaviour" | "env" | "trap";
+export const FAMILIES: readonly Family[] = ["motor", "physical", "behaviour", "env", "trap"];
+
+/** Plan params for one test, e.g. `PlanParams<"pursuit">` = `{ duration_ms: number }`. */
+export type PlanParams<T extends TestId> = Extract<PlanItem, { test: T }>["params"];
+
+/** A live test's features: numbers as JSON numbers, flags as JSON booleans (contracts §2). */
+export type TestFeatures = Record<string, number | boolean>;
+
+export type ResultsBody = { nonce: string; test: TestId; features: TestFeatures; client_duration_ms: number };
+
+/** Passive features; `mouse_event_rate` / `teleport_ratio` are null on touch-only devices (contracts §2). */
+export type PassiveFeatures = {
+  mouse_event_rate: number | null;
+  teleport_ratio: number | null;
+  text_without_keys: boolean | null;
+  input_mismatch: boolean | null;
+  software_renderer: boolean | null;
+  botd_bot: boolean | null;
+  webdriver: boolean | null;
+  virtual_camera: boolean | null;
+};
+
+/** Under a trap id: the tripped value; under a field data-testid: what was typed (contracts §1). */
+export type TrapFields = Record<string, string | boolean>;
+
+export type SignalsBody = { nonce: string; passive: PassiveFeatures; trap_fields: TrapFields };
+
+export type FinishResponse = {
+  humanness: number;
+  decision: Decision;
+  families: Record<Family, number>;
+  reasons: string[];
+};
+
+export type SessionStatus = { status: "open" | "finished" | "expired"; humanness?: number; decision?: Decision };
+
+export type LeaderboardEntry = { nickname: string; humanness: number; actor: Actor | null };
+
+export type StageSession = {
+  nickname: string;
+  actor: Actor | null;
+  humanness: number;
+  decision: Decision;
+  families: Record<Family, number>;
+};
+
+export type PasskeyVerifyResponse = { ok: boolean; credential_id: string };
+
+/** Pursuit stream end message (contracts §3): sent once, after the last frame. */
+export type PursuitEnd = { type: "end"; frames: number; path: { index: number; x: number; y: number }[] };

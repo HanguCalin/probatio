@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Session } from "@/lib/api/types";
 import type { Access } from "@/lib/permissions";
 
-const api = vi.hoisted(() => ({ createSession: vi.fn() }));
+const api = vi.hoisted(() => ({ createSession: vi.fn(), warmUp: vi.fn(() => Promise.resolve()) }));
 const perms = vi.hoisted(() => ({
   detectDevice: vi.fn(() => "laptop" as const),
   requestCamera: vi.fn<() => Promise<Access>>(),
@@ -48,7 +48,7 @@ describe("PlayFlow", () => {
   it("asks for a session with the detected device and leaves focus alone on first load", async () => {
     render(<PlayFlow />);
     expect(await startBtn()).toBeTruthy();
-    expect(api.createSession).toHaveBeenCalledWith({ trigger: "login", risk: "low", device: "laptop" });
+    expect(api.createSession).toHaveBeenCalledWith({ trigger: "login", risk: "low", device: "laptop", actor: "human" });
     expect(document.activeElement).toBe(document.body);
   });
 
