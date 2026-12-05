@@ -1,0 +1,282 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-05T00:00:00Z",
+  "title": "Design System: Probatio",
+  "extensions": {
+    "colorMeta": {
+      "sign": {
+        "role": "primary",
+        "displayName": "Signal Yellow",
+        "canonical": "#ffcc00",
+        "tonalRamp": [
+          "#3d3100",
+          "#665200",
+          "#8f7300",
+          "#b89400",
+          "#e0b400",
+          "#ffcc00",
+          "#ffe066",
+          "#fff3c2"
+        ]
+      },
+      "graphite": {
+        "role": "primary",
+        "displayName": "Terminal Graphite",
+        "canonical": "#2a2d31",
+        "tonalRamp": [
+          "#16181a",
+          "#2a2d31",
+          "#3b3f45",
+          "#555a61",
+          "#72777e",
+          "#9a9ea3",
+          "#c4c7ca",
+          "#eceded"
+        ]
+      },
+      "graphite-hover": {
+        "role": "primary",
+        "displayName": "Graphite Lift",
+        "canonical": "#3b3f45"
+      },
+      "clear": {
+        "role": "tertiary",
+        "displayName": "Lane Green",
+        "canonical": "#17804a",
+        "tonalRamp": [
+          "#062614",
+          "#0c4527",
+          "#12633a",
+          "#17804a",
+          "#3a9e68",
+          "#6dbd8f",
+          "#a8dabb",
+          "#ddf1e4"
+        ]
+      },
+      "stop": {
+        "role": "tertiary",
+        "displayName": "Lane Red",
+        "canonical": "#b3261e",
+        "tonalRamp": [
+          "#33090a",
+          "#5c1210",
+          "#871c17",
+          "#b3261e",
+          "#cf4a40",
+          "#e27b72",
+          "#f0b0aa",
+          "#fae3e0"
+        ]
+      },
+      "floor": {
+        "role": "neutral",
+        "displayName": "Terminal Floor",
+        "canonical": "#e6e6e1",
+        "tonalRamp": [
+          "#2b2b28",
+          "#4c4c48",
+          "#6e6e69",
+          "#91918c",
+          "#b4b4af",
+          "#d1d1cc",
+          "#e6e6e1",
+          "#f6f6f3"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Panel White",
+        "canonical": "#ffffff"
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Hairline Grey",
+        "canonical": "#a9aaa6"
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Departure Board Grey",
+        "canonical": "#4a4d52"
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Gate name in the sign band; 48px from 1024px up."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Page-level messages outside the sign band (error state)."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Primary button labels."
+      },
+      "row": {
+        "displayName": "Row",
+        "purpose": "Gate names in the gate list; secondary button labels."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Explanations, max 40ch."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "Panel copy, durations, helper lines."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Head rule status line, tabular numerals."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "ease-out-expo",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Easing for the sign-advance move."
+      },
+      {
+        "name": "sign-advance",
+        "value": "translateX(28px) opacity 0.6 -> none opacity 1, 320ms ease-out-expo",
+        "purpose": "Signature: the sign band slides in on each new gate; off under reduced motion."
+      },
+      {
+        "name": "button-color",
+        "value": "150ms color transitions",
+        "purpose": "Button hover fill change."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "lg",
+        "value": "1024px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one action per screen: graphite, full width, 64px, yellow arrow.",
+      "html": "<button class=\"ds-btn-primary\"><span>Start the check</span><svg width=\"28\" height=\"28\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.25\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"ds-arrow\"><path d=\"M4 12h15M13 6l6 6-6 6\"/></svg></button>",
+      "css": ".ds-btn-primary { display:flex; align-items:center; justify-content:space-between; gap:16px; width:100%; min-height:64px; padding:12px 24px; line-height:1.25; border:0; border-radius:10px; background:#2a2d31; color:#fff; font-family:var(--font-sans, 'Atkinson Hyperlegible Next', system-ui, sans-serif); font-size:21px; font-weight:800; text-align:left; cursor:pointer; transition:background-color 150ms; } .ds-btn-primary .ds-arrow { color:#ffcc00; flex-shrink:0; } .ds-btn-primary:hover { background:#3b3f45; } .ds-btn-primary:active { transform:translateY(1px); } .ds-btn-primary:focus-visible { outline:3px solid #ffcc00; outline-offset:3px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "The continue-without path under a primary.",
+      "html": "<button class=\"ds-btn-secondary\">Continue without the camera</button>",
+      "css": ".ds-btn-secondary { width:100%; min-height:56px; padding:10px 24px; line-height:1.25; border:2px solid #2a2d31; border-radius:10px; background:transparent; color:#2a2d31; font-family:var(--font-sans, 'Atkinson Hyperlegible Next', system-ui, sans-serif); font-size:18px; font-weight:600; cursor:pointer; transition:background-color 150ms; } .ds-btn-secondary:hover { background:#fff; } .ds-btn-secondary:focus-visible { outline:3px solid #2a2d31; outline-offset:3px; }"
+    },
+    {
+      "name": "Head Rule",
+      "kind": "nav",
+      "refersTo": "head-rule",
+      "description": "Wordmark left, span and next stop right, over a 2px graphite rule.",
+      "html": "<header class=\"ds-head\"><span class=\"ds-head-mark\">Probatio</span><span class=\"ds-head-status\">Gate 1 of 4 &middot; next: Follow the shape</span></header>",
+      "css": ".ds-head { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:14px 20px; border-bottom:2px solid #2a2d31; background:#e6e6e1; color:#2a2d31; font-family:var(--font-sans, 'Atkinson Hyperlegible Next', system-ui, sans-serif); } .ds-head-mark { font-size:17px; font-weight:800; } .ds-head-status { font-size:14px; font-weight:600; font-variant-numeric:tabular-nums; text-align:right; }"
+    },
+    {
+      "name": "Sign Band",
+      "kind": "custom",
+      "refersTo": "sign-band",
+      "description": "Signature: full-width yellow band naming the current gate; advances gate to gate.",
+      "html": "<section class=\"ds-sign\"><span class=\"ds-sign-picto\"><svg width=\"36\" height=\"36\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.25\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"2.5\" y=\"7\" width=\"19\" height=\"13\" rx=\"2\"/><circle cx=\"12\" cy=\"13.5\" r=\"3.5\"/><path d=\"M8.5 7l1.5-3h4l1.5 3\"/></svg></span><h1 class=\"ds-sign-title\"><span class=\"ds-num\">1</span><span>Camera &amp; motion</span></h1><svg width=\"36\" height=\"36\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.25\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 12h15M13 6l6 6-6 6\"/></svg></section>",
+      "css": ".ds-sign { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:16px; padding:24px 20px; background:#ffcc00; color:#2a2d31; font-family:var(--font-sans, 'Atkinson Hyperlegible Next', system-ui, sans-serif); animation:ds-advance 320ms cubic-bezier(0.16,1,0.3,1) both; } .ds-sign-picto { display:grid; place-items:center; width:64px; height:64px; border-radius:8px; background:#2a2d31; color:#ffcc00; } .ds-sign-title { display:flex; align-items:center; gap:12px; margin:0; font-size:32px; font-weight:800; line-height:1.05; } .ds-num { display:grid; place-items:center; width:48px; height:48px; flex-shrink:0; border-radius:6px; background:#2a2d31; color:#ffcc00; font-size:26px; font-variant-numeric:tabular-nums; } @keyframes ds-advance { from { transform:translateX(28px); opacity:.6; } to { transform:none; opacity:1; } } @media (prefers-reduced-motion: reduce) { .ds-sign { animation:none; } }"
+    },
+    {
+      "name": "Gate List",
+      "kind": "custom",
+      "refersTo": "gate-tile",
+      "description": "Hairline-ruled list of gates with number-tile states: upcoming, current, cleared, skipped.",
+      "html": "<ol class=\"ds-gates\"><li><span class=\"ds-tile ds-clear\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.25\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4.5 12.5l5 5 10-11\"/></svg></span><span>Camera &amp; motion</span><span class=\"ds-meta\">Cleared</span></li><li><span class=\"ds-tile ds-current\">2</span><span>Follow the shape</span><span class=\"ds-meta\">Now</span></li><li><span class=\"ds-tile ds-skip\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.25\" stroke-linecap=\"round\"><path d=\"M6 12h12\"/></svg></span><span>Light &amp; move</span><span class=\"ds-meta\">Skipped</span></li><li><span class=\"ds-tile\">4</span><span>Mirror hand</span><span class=\"ds-meta\">20 s</span></li></ol>",
+      "css": ".ds-gates { list-style:none; margin:0; padding:0; border-top:2px solid #2a2d31; background:#e6e6e1; color:#2a2d31; font-family:var(--font-sans, 'Atkinson Hyperlegible Next', system-ui, sans-serif); } .ds-gates li { display:grid; grid-template-columns:2.5rem 1fr auto; align-items:center; gap:12px; padding:12px 0; border-bottom:1px solid #a9aaa6; font-size:18px; font-weight:600; } .ds-tile { display:grid; place-items:center; width:36px; height:36px; box-sizing:border-box; border-radius:6px; background:#2a2d31; color:#fff; font-weight:800; font-variant-numeric:tabular-nums; } .ds-current { background:#ffcc00; color:#2a2d31; border:2px solid #2a2d31; } .ds-clear { background:#17804a; color:#fff; } .ds-skip { background:transparent; border:2px solid #a9aaa6; color:#4a4d52; } .ds-meta { font-size:15px; font-weight:400; color:#4a4d52; font-variant-numeric:tabular-nums; }"
+    },
+    {
+      "name": "Information Panel",
+      "kind": "card",
+      "refersTo": "info-panel",
+      "description": "White panel with a 2px graphite frame, optionally led by a pictogram.",
+      "html": "<p class=\"ds-panel\"><svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.25\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"4.5\" y=\"10.5\" width=\"15\" height=\"10.5\" rx=\"1.5\"/><path d=\"M8 10.5V7.5a4 4 0 0 1 8 0v3\"/></svg><span>Video stays on this phone. Only timings and scores are sent.</span></p>",
+      "css": ".ds-panel { display:flex; align-items:flex-start; gap:12px; margin:0; padding:12px 16px; border:2px solid #2a2d31; background:#fff; color:#2a2d31; font-family:var(--font-sans, 'Atkinson Hyperlegible Next', system-ui, sans-serif); font-size:15px; line-height:1.375; } .ds-panel svg { flex-shrink:0; margin-top:1px; }"
+    },
+    {
+      "name": "Access Row",
+      "kind": "custom",
+      "refersTo": "info-panel",
+      "description": "Permission result panel led by a lane-light tile (green granted, red blocked).",
+      "html": "<div class=\"ds-access\"><span class=\"ds-light ds-stop\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.25\" stroke-linecap=\"round\"><path d=\"M6 6l12 12M18 6L6 18\"/></svg></span><p><strong>Camera: </strong>Blocked. Allow the camera for this site in your browser settings, then try again.</p></div>",
+      "css": ".ds-access { display:flex; align-items:flex-start; gap:12px; padding:12px 16px; border:2px solid #2a2d31; background:#fff; color:#2a2d31; font-family:var(--font-sans, 'Atkinson Hyperlegible Next', system-ui, sans-serif); } .ds-access p { margin:0; font-size:16px; line-height:1.375; } .ds-access strong { font-weight:800; } .ds-light { display:grid; place-items:center; width:32px; height:32px; flex-shrink:0; border-radius:6px; color:#fff; } .ds-stop { background:#b3261e; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Gate Signage",
+    "overview": "Probatio is signed like a European airport terminal. The visitor always knows which gate they are at and which comes next. Flat signal-yellow sign fields own whole bands of the screen, graphite carries panels, text and the primary action, and the ground is a pale terminal-floor grey. White appears only as information panels. Green and red are lane lights: they mean cleared and blocked, and nothing else.\n\nThe density is that of a departures hall: heavy, short sign copy at the top, a hairline-ruled list of gates beneath, framed information panels, and one big action at thumb height. Everything is flat. Depth comes from colour blocks and 2px graphite rules, never from shadow, gradient, glass or glow. One face, Atkinson Hyperlegible Next, does all the work, with weight (400 / 600 / 800) doing the job other systems give to a second family.\n\nThe signature move is that the sign advances gate to gate: on each step the yellow band slides in from the right (28px, 320ms, expo-out) and a cleared gate's number tile turns into a green lane light with a check. Only `/play` is built. `/stage` (projector) and `/bank` (fictional bank demo) are stubs; the extension rules for them in this file are marked as such and are not yet evidenced by code.",
+    "keyCharacteristics": [
+      "Region-scale colour: yellow and graphite fill whole bands, not accents.",
+      "Number tiles and single-stroke pictogram tiles as the wayfinding vocabulary.",
+      "A head rule that names the span and the next stop (\"Gate 1 of 4 · next: Follow the shape\").",
+      "2px graphite rules and 1px grey hairlines instead of cards and shadows.",
+      "Lane-light green and red reserved for state.",
+      "One hyperlegible face, three weights, tabular numerals for every count."
+    ],
+    "rules": [
+      {
+        "name": "The Lane Light Rule",
+        "body": "Green and red appear only to report a state (cleared, granted, blocked). Never as decoration, branding, emphasis or chart colour.",
+        "section": "colors"
+      },
+      {
+        "name": "The Whole Band Rule",
+        "body": "Signal yellow is used at region scale (a full-width band, a full tile) or as a small mark on graphite. It is not a thin accent line, a tint, or a text colour on light grounds.",
+        "section": "colors"
+      },
+      {
+        "name": "The Trap Exemption Rule",
+        "body": "Agent-trap copy (deliberately very-low-contrast pixels and visually hidden DOM, `aria-hidden`) is exempt from every contrast and accessibility rule here. Never raise its contrast, unhide it, or \"fix\" it in an audit.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Count Rule",
+        "body": "Every gate number, duration and \"x of y\" count uses tabular numerals, so numbers hold their column as they change.",
+        "section": "typography"
+      },
+      {
+        "name": "The Sign Copy Rule",
+        "body": "Sign-band text is a short name (\"Camera & motion\", \"Follow the shape\"), never a sentence. Sentences live in body text below the band.",
+        "section": "typography"
+      },
+      {
+        "name": "The Next Stop Rule",
+        "body": "The head rule always names where the visitor is and what comes next (\"Gate n of N · next: …\"); a surface that has a sequence shows its span and next stop there.",
+        "section": "layout"
+      },
+      {
+        "name": "The Flat Sign Rule",
+        "body": "No box-shadow, gradient, blur, glass or glow. If something needs to stand out, give it a band of colour or a 2px graphite frame.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** give the current step a full-width Signal Yellow band with a graphite number tile.",
+      "**Do** frame information in white panels with a 2px graphite border, square corners.",
+      "**Do** draw new icons as single-stroke pictograms on the 24px grid at 2.25 stroke, round caps, inside square tiles.",
+      "**Do** use tabular numerals for every count, duration and score.",
+      "**Do** keep the primary action graphite, full width, 64px tall, with the yellow arrow.",
+      "**Do** honour reduced motion by dropping the sign-advance animation.",
+      "**Do** leave agent-trap copy exactly as low-contrast or hidden as it was built."
+    ],
+    "donts": [
+      "**Don't** use shadows, gradients, glass, blur or glow.",
+      "**Don't** use lane green or red for anything but a state.",
+      "**Don't** put white text on Signal Yellow or yellow text on the floor.",
+      "**Don't** add a second typeface; vary weight instead.",
+      "**Don't** wrap content in rounded, shadowed cards; use bands, rules and bordered panels.",
+      "**Don't** use icon fonts, emoji or text glyphs as icons."
+    ]
+  }
+}
