@@ -43,34 +43,14 @@ jobs:
         if: hashFiles('client/package-lock.json') != ''
         run: npm ci
 
-      # Feature modules normally share client/package.json. If client/lib/features
-      # gets its own package.json, install it too (before lint and build, which
-      # read its *.test.ts files) and run its tests separately.
-      - name: Install features package (only if it has its own package.json)
-        if: hashFiles('client/package-lock.json') != '' && hashFiles('client/lib/features/package.json') != ''
-        working-directory: client/lib/features
-        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
-
       - name: Lint
         if: hashFiles('client/package-lock.json') != ''
         run: npm run lint
 
+      # Includes the feature modules in lib/features (they share client/package.json).
       - name: Unit tests (vitest)
         if: hashFiles('client/package-lock.json') != ''
-        run: |
-          has_vitest() { node -e "const p=require('./package.json');process.exit({...p.dependencies,...p.devDependencies}.vitest?0:1)"; }
-          ran=0
-          own_features=0; [ -f lib/features/package.json ] && own_features=1
-          # Root run skips lib/features when it has its own package (run below with its config).
-          if has_vitest; then
-            if [ "$own_features" -eq 1 ]; then npx vitest run --passWithNoTests --exclude 'lib/features/**'
-            else npx vitest run --passWithNoTests; fi
-            ran=1
-          fi
-          if [ "$own_features" -eq 1 ] && (cd lib/features && has_vitest); then
-            (cd lib/features && npx vitest run --passWithNoTests); ran=1
-          fi
-          [ "$ran" -eq 1 ] || echo "vitest not installed yet, skipping"
+        run: npx vitest run --passWithNoTests
 
       - name: Build (includes type check)
         if: hashFiles('client/package-lock.json') != ''

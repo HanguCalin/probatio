@@ -57,7 +57,7 @@ The frame-differencing solver finds the shape in 0.34 ms per frame, inside the s
 
 | Source | Command |
 | --- | --- |
-| Synthetic | `cd client/lib/features && npx vitest run` (tests named "known limit" document the ❌ cells) |
+| Synthetic | `cd client && npx vitest run lib/features` (tests named "known limit" document the ❌ cells) |
 | Frame-diff solver | `attacks/.venv/bin/python attacks/frame_diff.py --selftest --out t.json --cursor exact\|humanized`, then `node attacks/score_pursuit.mjs t.json` |
 | Server score | `python attacks/server_score.py feats.json` (any `{test, features}` file, or `score_pursuit.mjs` output; needs the server's requirements) |
 | Live bots | `smart_bot.py`, `browser_use_agent.py` against `analysis/capture.html`, then the real app |
