@@ -82,3 +82,23 @@ export async function runPasskey(kind: PasskeyKind, s: Pick<Session, "session_id
   if (!cred) throw new Error("No credential returned");
   return passkeyVerify(kind, s, credentialToJson(cred as PublicKeyCredential));
 }
+
+// The passkey this device registered, so the next POST /sessions can name it (contracts §1
+// `credential_id`: a known device with a good history gets a shorter plan).
+const CREDENTIAL_KEY = "probatio.credential_id";
+
+export function savedCredential(): string | undefined {
+  try {
+    return localStorage.getItem(CREDENTIAL_KEY) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function saveCredential(id: string) {
+  try {
+    localStorage.setItem(CREDENTIAL_KEY, id);
+  } catch {
+    // private mode: the passkey still works, the device just isn't remembered
+  }
+}

@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, finishSession, postSignals } from "@/lib/api/client";
 import type { FinishResponse, Session } from "@/lib/api/types";
 import { passiveFeatures, trapFields } from "@/lib/passive";
+import { Radar } from "@/components/stage/Radar";
+import { PasskeyStep } from "./PasskeyStep";
 
 const DECISION: Record<FinishResponse["decision"], string> = {
   pass: "You're through",
@@ -49,11 +51,15 @@ export function ResultScreen({ session, onExpired }: { session: Session; onExpir
     <div data-testid="result-card" className="mt-5 border-2 border-graphite bg-panel px-4 py-4">
       <p className="text-[28px] font-extrabold tabular-nums">{Math.round(result.humanness * 100)}% human</p>
       <p className="mt-1 text-[17px] font-semibold">{DECISION[result.decision]}</p>
+      <div className="mt-3 flex justify-center text-graphite">
+        <Radar families={result.families} size={220} label="Your result" />
+      </div>
       <ul className="mt-3 list-disc pl-5 text-[15px] leading-snug">
         {result.reasons.map((r) => (
           <li key={r}>{r}</li>
         ))}
       </ul>
+      <PasskeyStep session={session} result={result} onUpdated={setResult} onExpired={() => expiredRef.current?.()} />
     </div>
   );
 }

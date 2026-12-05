@@ -25,6 +25,9 @@ type Stored = {
   signals?: SignalsBody;
   finish?: FinishResponse;
   streamOpened?: boolean;
+  /** A passkey sign-in with a passkey not registered in this same session (like the server's rule). */
+  signedIn?: boolean;
+  registeredHere?: Set<string>;
 };
 const store = new Map<string, Stored>();
 
@@ -132,7 +135,12 @@ export const mock = {
     };
     const sum = Object.values(families).reduce((a, b) => a + b, 0) - missing;
     const humanness = Math.round((1 / (1 + Math.exp(-sum))) * 100) / 100;
-    const decision: Decision = p?.webdriver ? "escalate" : humanness >= 0.7 && missing === 0 && !tripped ? "pass" : "step_up";
+    const decision: Decision = p?.webdriver
+      ? "escalate"
+      : // Like the server: a sign-in never hides a skipped test or a followed hidden instruction.
+        (humanness >= 0.7 || st.signedIn) && missing === 0 && !tripped
+        ? "pass"
+        : "step_up";
     const reasons = [
       ...st.session.plan.filter((x) => st.results.has(x.test)).map((x) => `${x.test}: result in the human range (mock)`),
       ...st.session.plan.filter((x) => !st.results.has(x.test)).map((x) => `${x.test}: skipped, fallback floor`),
@@ -160,8 +168,11 @@ export const mock = {
       timeout: 60000,
     });
   },
-  passkeyVerify(_s: Pick<Session, "session_id">, _kind: string, credential: unknown) {
+  passkeyVerify(s: Pick<Session, "session_id">, kind: string, credential: unknown) {
+    const st = store.get(s.session_id);
     const id = (credential as { id?: string } | null)?.id ?? "mock-credential";
+    if (st && kind === "register") (st.registeredHere ??= new Set()).add(id);
+    if (st && kind === "auth" && !st.registeredHere?.has(id)) st.signedIn = true;
     return delay({ ok: true, credential_id: id });
   },
 };

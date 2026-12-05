@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getLeaderboard, getStage } from "@/lib/api/client";
+import { getLeaderboard, getStage, warmUp } from "@/lib/api/client";
 import type { LeaderboardEntry, StageSession } from "@/lib/api/types";
 
 export const STAGE_POLL_MS = 3000;
@@ -17,6 +17,7 @@ export function useStageData(intervalMs = STAGE_POLL_MS): { data: StageData | nu
   const [reconnecting, setReconnecting] = useState(false);
 
   useEffect(() => {
+    void warmUp(); // a sleeping server needs ~1 min; polls keep the last data meanwhile
     let alive = true;
     let inFlight = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
