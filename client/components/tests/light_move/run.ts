@@ -213,20 +213,23 @@ export function createLightMoveRun(cfg: RunConfig, cb: RunCallbacks) {
       raf = requestAnimationFrame(tick);
     };
 
+    // Exactly one of onFail / onDone: the outcome is decided before dispose(), because fail() is
+    // silent once the run is disposed.
     function finish(elapsed: number) {
-      dispose();
       if (frames === 0 || face.length / frames < MIN_FACE_RATIO) {
-        cb.onFail("We couldn't see your face for most of the test, so we'll skip this one.");
-        return;
+        return fail("We couldn't see your face for most of the test, so we'll skip this one.");
       }
-      const f = lightMoveFeatures(face, motion, shown, {
-        fadeMs: cfg.fadeMs,
-        axisSign: axisSignFromGravity(gravity),
-      });
-      if (!f) {
-        cb.onFail("We couldn't measure this one clearly, so we'll skip it.");
-        return;
+      let f: ReturnType<typeof lightMoveFeatures> = null;
+      try {
+        f = lightMoveFeatures(face, motion, shown, {
+          fadeMs: cfg.fadeMs,
+          axisSign: axisSignFromGravity(gravity),
+        });
+      } catch {
+        f = null;
       }
+      if (!f) return fail("We couldn't measure this one clearly, so we'll skip it.");
+      dispose();
       cb.onDone(f, Math.round(elapsed));
     }
 

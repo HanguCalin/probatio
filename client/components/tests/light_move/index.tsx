@@ -6,7 +6,8 @@
  * colour follows the screen and how the face size follows the motion sensor (features.ts).
  *
  * Accessibility (AGENTS.md §8): warning screen first, ≤ 3 colour changes per second and no saturated
- * red (schedule.ts), constant lightness, a gentle cross-fade under reduced motion, skippable throughout.
+ * red (schedule.ts), a gentle cross-fade under reduced motion, skippable throughout. HSL lightness is held but
+ * luminance varies with hue: the slow cadence (server ≤ 2/s) is what keeps it from flashing.
  * Privacy (AGENTS.md §7): the camera picture stays on the device; only the three features are posted.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -23,8 +24,9 @@ const FAIL_NOTICE_MS = 2500;
 type Phase = "intro" | "preparing" | "running" | "stopped";
 
 export default function LightMoveTest({ params, reducedMotion, onComplete, onSkip }: TestProps<"light_move">) {
-  const [durationMs] = useState(() => testDuration(params.schedule));
-  const [steps] = useState(() => safeSchedule(params.schedule, durationMs));
+  // A missing or malformed schedule gives no steps: Start then shows the notice and skips (run.ts).
+  const [durationMs] = useState(() => testDuration(params?.schedule));
+  const [steps] = useState(() => safeSchedule(params?.schedule, durationMs));
   const [phase, setPhase] = useState<Phase>("intro");
   const [stepIdx, setStepIdx] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState(Math.ceil(durationMs / 1000));

@@ -61,6 +61,19 @@ describe("safeSchedule", () => {
     expect(safeSchedule([], 12_000)).toEqual([]);
   });
 
+  it("accepts a missing or malformed schedule from the network", () => {
+    for (const bad of [undefined, null, "x", 3, {}]) {
+      expect(safeSchedule(bad, 12_000)).toEqual([]);
+      expect(testDuration(bad)).toBe(12_000);
+    }
+    const mixed = [null, 3, "a", { t: "0", hue: 1 }, { t: 0 }, { t: 0, hue: 200 }, { t: 1000, hue: 100 }];
+    expect(safeSchedule(mixed, 12_000)).toEqual([
+      { t: 0, hue: 200 },
+      { t: 1000, hue: 100 },
+    ]);
+    expect(testDuration(mixed)).toBe(12_000);
+  });
+
   it("keeps a server schedule (≥ 500 ms apart) as is", () => {
     const server = [
       { t: 0, hue: 200 },

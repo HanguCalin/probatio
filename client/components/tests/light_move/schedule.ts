@@ -4,8 +4,12 @@
  * The server sends `schedule: [{ t, hue }]` (t in ms from test start, contracts §1). Before showing it
  * the client enforces the photosensitivity rules itself, whatever the server or a dev mock sent
  * (AGENTS.md §8): at most 3 colour changes per second (a step closer than MIN_STEP_MS to the last
- * kept one is dropped), no saturated red (saturation is lowered for hues near red), constant lightness
- * (no strobing), and steps that repeat the current hue are dropped (not a change).
+ * kept one is dropped), no saturated red (saturation is lowered for hues near red), and steps that repeat
+ * the current hue are dropped (not a change). HSL lightness is held fixed, but perceived luminance still
+ * varies with hue (yellow is brighter than blue): the no-flashing guarantee comes from the slow cadence
+ * (≤ 3 changes/s here; the server sends ≤ 2/s), not from equal brightness.
+ *
+ * Inputs come from the network: every function here accepts a missing or malformed schedule.
  */
 
 export type HueStep = { t: number; hue: number };
@@ -55,8 +59,8 @@ export function screenRgb(hue: number): Rgb {
 }
 
 /** Test length: the server's 12 s, stretched to show the last step for 0.8 s, never over 15 s. */
-export function testDuration(schedule: readonly HueStep[]): number {
-  const last = schedule.reduce((m, s) => (Number.isFinite(s.t) ? Math.max(m, s.t) : m), 0);
+export function testDuration(schedule: unknown): number {
+  const last = validSteps(schedule).reduce((m, s) => Math.max(m, s.t), 0);
   return Math.min(15_000, Math.max(12_000, last + 800));
 }
 
@@ -64,9 +68,9 @@ export function testDuration(schedule: readonly HueStep[]): number {
  * The steps actually shown: sorted, inside [0, durationMs), first step moved to t = 0,
  * no two changes closer than MIN_STEP_MS, no step that repeats the shown colour.
  */
-export function safeSchedule(schedule: readonly HueStep[], durationMs: number): HueStep[] {
-  const sorted = schedule
-    .filter((s) => Number.isFinite(s.t) && Number.isFinite(s.hue) && s.t < durationMs)
+export function safeSchedule(schedule: unknown, durationMs: number): HueStep[] {
+  const sorted = validSteps(schedule)
+    .filter((s) => s.t < durationMs)
     .map((s) => ({ t: Math.max(0, s.t), hue: screenHsl(s.hue).h }))
     .sort((a, b) => a.t - b.t);
   const out: HueStep[] = [];
@@ -81,6 +85,15 @@ export function safeSchedule(schedule: readonly HueStep[], durationMs: number): 
     out.push(s);
   }
   return out;
+}
+
+/** The well-formed `{ t, hue }` entries (finite numbers) of whatever arrived; [] for a non-array. */
+function validSteps(schedule: unknown): HueStep[] {
+  if (!Array.isArray(schedule)) return [];
+  return schedule.filter(
+    (s): s is HueStep =>
+      typeof s === "object" && s !== null && Number.isFinite((s as HueStep).t) && Number.isFinite((s as HueStep).hue),
+  );
 }
 
 /** Index of the step shown at time t (−1 before the first step, i.e. never for a safe schedule). */

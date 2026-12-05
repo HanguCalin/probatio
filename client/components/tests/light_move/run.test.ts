@@ -178,6 +178,80 @@ describe("createLightMoveRun", () => {
     expect(stop).toHaveBeenCalled();
   });
 
+  it("fails exactly once when the feature maths throws at the end", async () => {
+    mocks.lightMoveFeatures.mockImplementation(() => {
+      throw new Error("maths");
+    });
+    const { video, cb } = await startRun();
+    for (let t = 0; t < 3100; t += 33) frame(video, 33);
+    expect(cb.onFail).toHaveBeenCalledTimes(1);
+    expect(cb.onDone).not.toHaveBeenCalled();
+    expect(stop).toHaveBeenCalled();
+  });
+
+  it("fails when the camera track ends mid-run", async () => {
+    const track = Object.assign(new EventTarget(), { stop });
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: vi.fn(() => Promise.resolve({ getTracks: () => [track], getVideoTracks: () => [track] })) },
+    });
+    const { video, cb } = await startRun();
+    frame(video, 33);
+    track.dispatchEvent(new Event("ended"));
+    expect(cb.onFail).toHaveBeenCalledTimes(1);
+    expect(cb.onFail.mock.calls[0][0]).toMatch(/camera stopped/);
+    expect(stop).toHaveBeenCalled();
+    for (let t = 0; t < 3100; t += 33) frame(video, 33);
+    expect(cb.onDone).not.toHaveBeenCalled();
+  });
+
+  it("stops a camera stream that arrives after dispose (unmount during getUserMedia)", async () => {
+    let resolveStream: (s: unknown) => void = () => {};
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: vi.fn(() => new Promise((r) => (resolveStream = r))) },
+    });
+    const video = fakeVideo();
+    const cb = callbacks();
+    const run = createLightMoveRun(
+      { steps: [{ t: 0, hue: 200 }, { t: 1000, hue: 100 }], durationMs: 3000, fadeMs: 0, video: video as unknown as HTMLVideoElement, detector: Promise.resolve(loaded) },
+      cb,
+    );
+    const started = run.start();
+    run.dispose();
+    resolveStream({ getTracks: () => [{ stop }], getVideoTracks: () => [] });
+    await started;
+    expect(stop).toHaveBeenCalled();
+    expect(video.srcObject).toBeNull();
+    expect(cb.onRunning).not.toHaveBeenCalled();
+    expect(cb.onFail).not.toHaveBeenCalled();
+  });
+
+  it("stops the camera when disposed while waiting for the detector", async () => {
+    let resolveDetector: (d: LoadedDetector) => void = () => {};
+    const video = fakeVideo();
+    const cb = callbacks();
+    const run = createLightMoveRun(
+      {
+        steps: [{ t: 0, hue: 200 }, { t: 1000, hue: 100 }],
+        durationMs: 3000,
+        fadeMs: 0,
+        video: video as unknown as HTMLVideoElement,
+        detector: new Promise((r) => (resolveDetector = r)),
+      },
+      cb,
+    );
+    const started = run.start();
+    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(video.srcObject).not.toBeNull(); // camera open, waiting for the detector
+    run.dispose();
+    expect(stop).toHaveBeenCalled();
+    resolveDetector(loaded);
+    await started;
+    expect(cb.onRunning).not.toHaveBeenCalled();
+    expect(cb.onFail).not.toHaveBeenCalled();
+  });
+
   it("fails when a feature can't be computed", async () => {
     mocks.lightMoveFeatures.mockReturnValue(null);
     const { video, cb } = await startRun();

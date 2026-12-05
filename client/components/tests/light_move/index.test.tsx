@@ -79,6 +79,25 @@ describe("Light & Move", () => {
     expect(screen.getByTestId("test-skip-btn")).toBeTruthy();
   });
 
+  it("survives missing params: skip button shown, Start gives the notice, then one skip", async () => {
+    vi.useFakeTimers();
+    const onSkip = vi.fn();
+    const onComplete = vi.fn();
+    render(
+      <LightMoveTest params={{} as never} session={session} device="phone" reducedMotion={false} onComplete={onComplete} onSkip={onSkip} />,
+    );
+    expect(screen.getByTestId("test-skip-btn")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    });
+    expect(screen.getByText(/couldn't measure this one/)).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(onSkip).toHaveBeenCalledTimes(1);
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
   it("skips once, however often the skip button is tapped", () => {
     const { onSkip, onComplete } = setup();
     fireEvent.click(screen.getByTestId("test-skip-btn"));
