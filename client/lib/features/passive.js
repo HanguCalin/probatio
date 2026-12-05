@@ -2,20 +2,17 @@
  * Passive layer features: signals collected silently during the whole session.
  * Pure function, no DOM. Calin's collectors record the raw events; this turns them into features.
  *
- * Input
+ * Input (raw formats: contracts/README.md §2, DECISIONS #27)
  *   pointer: [{ t, x, y, type: 'mouse'|'touch'|'pen', event: 'move'|'down'|'up' }]
  *            (from pointermove / pointerdown / pointerup; use pointerdown for clicks, so keyboard
  *            activation, which fires 'click' without a pointer, is not mistaken for a teleport)
  *   keys:    [{ t, event: 'down'|'up', field }]          field = data-testid or input name
  *   inputs:  [{ t, field, inputType, length }]           from 'input' events (InputEvent.inputType)
- *            NOTE: `inputs` is not in contracts/README.md yet (proposed); without it
- *            text_without_keys is null.
+ *            Without it text_without_keys is null.
  *   env:     { webgl_renderer, touch_points, camera_labels: [], mobile?, webdriver?, botd? }
  *            mobile = navigator.userAgentData?.mobile or a UA check; botd = 'bot' | 'notbot'
  *
  * Output (contract fields)
- *   (env.mobile, env.webdriver, env.botd and `inputs` are proposed additions to the contract's raw format.)
- *
  *   mouse_event_rate   mouse move events per second while the mouse moves (gaps capped at 100 ms).
  *                      Hands give ~40–120/s (browser-dependent); agents that click elements directly give ~0.
  *                      null when there are no mouse events at all: touch devices (contract), and on purpose also
