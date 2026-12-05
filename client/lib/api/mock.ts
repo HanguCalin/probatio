@@ -25,8 +25,9 @@ type Stored = {
   signals?: SignalsBody;
   finish?: FinishResponse;
   streamOpened?: boolean;
-  /** A passkey sign-in happened in this session (the mock has no "registered before" check). */
+  /** A passkey sign-in with a passkey not registered in this same session (like the server's rule). */
   signedIn?: boolean;
+  registeredHere?: Set<string>;
 };
 const store = new Map<string, Stored>();
 
@@ -169,8 +170,9 @@ export const mock = {
   },
   passkeyVerify(s: Pick<Session, "session_id">, kind: string, credential: unknown) {
     const st = store.get(s.session_id);
-    if (st && kind === "auth") st.signedIn = true;
     const id = (credential as { id?: string } | null)?.id ?? "mock-credential";
+    if (st && kind === "register") (st.registeredHere ??= new Set()).add(id);
+    if (st && kind === "auth" && !st.registeredHere?.has(id)) st.signedIn = true;
     return delay({ ok: true, credential_id: id });
   },
 };

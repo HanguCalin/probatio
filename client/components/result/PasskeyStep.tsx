@@ -11,10 +11,10 @@ type Outcome = "idle" | "signed_in" | "cancelled" | "update_error" | "saved" | "
 const primary =
   "on-graphite flex min-h-16 w-full items-center justify-between gap-4 rounded-[10px] bg-graphite px-6 py-3 text-left text-[21px] leading-tight font-extrabold text-panel transition-colors duration-150 hover:bg-graphite-hover active:translate-y-px disabled:cursor-wait disabled:opacity-70";
 const secondary =
-  "min-h-14 w-full rounded-[10px] border-2 border-graphite px-6 py-2.5 text-[18px] leading-tight font-semibold transition-colors duration-150 hover:bg-panel disabled:cursor-wait disabled:opacity-70";
+  "min-h-14 w-full rounded-[10px] border-2 border-graphite bg-floor px-6 py-2.5 text-[18px] leading-tight font-semibold transition-colors duration-150 hover:bg-panel disabled:cursor-wait disabled:opacity-70";
 
 const MESSAGES: Partial<Record<Outcome, string>> = {
-  signed_in: "Passkey confirmed. A lower limit applies to this check.",
+  signed_in: "Passkey confirmed. This check still needs a lower limit.",
   cancelled: "The passkey didn't go through. Try again, or if this device has no passkey for this site yet, save one now: it confirms your next check.",
   update_error: "Your passkey worked, but we couldn't update your result. Try again.",
   saved: "Passkey saved. Next time it confirms the check in one tap.",
@@ -42,6 +42,9 @@ export function PasskeyStep({
   const [outcome, setOutcome] = useState<Outcome>("idle");
   if (!passkeysSupported() || result.decision === "escalate") return null;
 
+  // A session past its 15 minutes (410) gets the timed-out screen, not a retry that can never work.
+  const expired = (err: unknown) => err instanceof ApiError && err.expired && !!onExpired;
+
   async function refresh() {
     setWorking("finish");
     try {
@@ -50,7 +53,7 @@ export function PasskeyStep({
       setOutcome(r.decision === "step_up" ? "signed_in" : "idle");
     } catch (err) {
       console.warn(err);
-      if (err instanceof ApiError && err.expired && onExpired) onExpired();
+      if (expired(err)) onExpired!();
       else setOutcome("update_error");
     } finally {
       setWorking(null);
@@ -64,8 +67,9 @@ export function PasskeyStep({
       saveCredential(v.credential_id);
     } catch (err) {
       console.warn(err);
-      setOutcome("cancelled");
       setWorking(null);
+      if (expired(err)) return onExpired!();
+      setOutcome("cancelled");
       return;
     }
     await refresh();
@@ -79,14 +83,17 @@ export function PasskeyStep({
       setOutcome("saved");
     } catch (err) {
       console.warn(err);
-      setOutcome("save_error");
+      if (expired(err)) onExpired!();
+      else setOutcome("save_error");
     } finally {
       setWorking(null);
     }
   }
 
   const stepUp = result.decision === "step_up";
-  const showSignIn = stepUp && outcome !== "signed_in" && outcome !== "update_error";
+  // A passkey saved in this session can't confirm it (the server only counts one registered before),
+  // so after "saved" the sign-in isn't offered again.
+  const showSignIn = stepUp && outcome !== "signed_in" && outcome !== "update_error" && outcome !== "saved";
   const showSave =
     outcome !== "saved" && (stepUp ? outcome === "cancelled" || outcome === "save_error" : !savedCredential());
   const message = MESSAGES[outcome];

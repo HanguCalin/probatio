@@ -210,3 +210,19 @@ describe("PlayFlow: late callbacks and timeouts", () => {
     expect(setMockOnly).not.toHaveBeenCalled();
   });
 });
+
+describe("PlayFlow result: passkey step-up updates the card", () => {
+  it("a sign-in that turns step_up into pass changes the decision on the card", async () => {
+    const pk = await import("@/lib/passkey");
+    vi.spyOn(pk, "passkeysSupported").mockReturnValue(true);
+    vi.spyOn(pk, "runPasskey").mockResolvedValue({ ok: true, credential_id: "c1" });
+    api.finishSession.mockResolvedValueOnce({ ...finish, decision: "step_up", humanness: 0.55 }).mockResolvedValueOnce(finish);
+    await toFirstTest();
+    fireEvent.click(screen.getByText("stub-complete"));
+    const card = await screen.findByTestId("result-card");
+    expect(card.textContent).toContain("One more step needed");
+    fireEvent.click(screen.getByTestId("passkey-btn"));
+    await waitFor(() => expect(card.textContent).toContain("You're through"));
+    expect(card.textContent).toContain("93% human");
+  });
+});

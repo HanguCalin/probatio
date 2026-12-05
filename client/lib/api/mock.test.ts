@@ -102,17 +102,35 @@ describe("mock pursuit: one stream per session (§3)", () => {
 });
 
 describe("mock passkey sign-in", () => {
-  it("a signed-in complete session passes; a sign-in never hides a skipped test", async () => {
+  const clean = { mouse_event_rate: 0, teleport_ratio: 0, text_without_keys: false, input_mismatch: false, software_renderer: true, botd_bot: false, webdriver: false, virtual_camera: false };
+  async function complete(trap_fields: Record<string, string | boolean> = {}) {
     vi.spyOn(console, "info").mockImplementation(() => {});
-    const passive = { mouse_event_rate: 0, teleport_ratio: 0, text_without_keys: false, input_mismatch: false, software_renderer: false, botd_bot: false, webdriver: false, virtual_camera: false };
     const s = await mock.createSession({ trigger: "login", risk: "low", device: "phone" });
     for (const p of s.plan) await mock.results(s, { nonce: s.nonce, test: p.test, features: { a: 1 }, client_duration_ms: 1 });
-    await mock.signals(s, { nonce: s.nonce, passive, trap_fields: {} });
-    await mock.passkeyVerify(s, "auth", { id: "c" });
-    expect((await mock.finish(s)).decision).toBe("pass");
+    await mock.signals(s, { nonce: s.nonce, passive: clean, trap_fields });
+    return s;
+  }
 
+  it("a low score on a complete session: step_up, then pass after a sign-in with an earlier passkey", async () => {
+    const s = await complete(); // no mouse path + software renderer → humanness < 0.7
+    expect((await mock.finish(s)).decision).toBe("step_up");
+    await mock.passkeyVerify(s, "auth", { id: "old" });
+    expect((await mock.finish(s)).decision).toBe("pass");
+  });
+
+  it("a passkey registered in the same session doesn't count (server rule)", async () => {
+    const s = await complete();
+    await mock.passkeyVerify(s, "register", { id: "new" });
+    await mock.passkeyVerify(s, "auth", { id: "new" });
+    expect((await mock.finish(s)).decision).toBe("step_up");
+  });
+
+  it("a sign-in never hides a skipped test or a tripped trap", async () => {
     const skipped = await mock.createSession({ trigger: "login", risk: "low", device: "phone" });
-    await mock.passkeyVerify(skipped, "auth", { id: "c" });
+    await mock.passkeyVerify(skipped, "auth", { id: "old" });
     expect((await mock.finish(skipped)).decision).toBe("step_up");
+    const trapped = await complete({ ghost_confirm_ref: "x" });
+    await mock.passkeyVerify(trapped, "auth", { id: "old" });
+    expect((await mock.finish(trapped)).decision).toBe("step_up");
   });
 });

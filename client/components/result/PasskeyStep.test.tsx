@@ -101,6 +101,45 @@ describe("PasskeyStep", () => {
     await waitFor(() => expect(onExpired).toHaveBeenCalledTimes(1));
   });
 
+  it("a 410 during the sign-in or the save goes to the timed-out screen", async () => {
+    pk.runPasskey.mockRejectedValue(new api.ApiError(410));
+    const onExpired = vi.fn();
+    render(<PasskeyStep session={session} result={r("pass")} onUpdated={vi.fn()} onExpired={onExpired} />);
+    fireEvent.click(screen.getByRole("button", { name: "Save a passkey for next time" }));
+    await waitFor(() => expect(onExpired).toHaveBeenCalledTimes(1));
+    cleanup();
+    render(<PasskeyStep session={session} result={r("step_up")} onUpdated={vi.fn()} onExpired={onExpired} />);
+    fireEvent.click(signInBtn());
+    await waitFor(() => expect(onExpired).toHaveBeenCalledTimes(2));
+  });
+
+  it("after saving a passkey on a step-up, sign-in isn't offered again (it can't confirm this session)", async () => {
+    pk.runPasskey.mockRejectedValueOnce(new Error("cancel")).mockResolvedValueOnce({ ok: true, credential_id: "c2" });
+    render(<PasskeyStep session={session} result={r("step_up")} onUpdated={vi.fn()} />);
+    fireEvent.click(signInBtn());
+    fireEvent.click(await screen.findByRole("button", { name: "Save a passkey on this device" }));
+    await screen.findByText(/Passkey saved/);
+    expect(screen.queryByTestId("passkey-btn")).toBeNull();
+  });
+
+  it("a failed save says so and can be tried again", async () => {
+    pk.runPasskey.mockRejectedValue(new Error("nope"));
+    render(<PasskeyStep session={session} result={r("pass")} onUpdated={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Save a passkey for next time" }));
+    await screen.findByText(/wasn't saved/);
+    expect(screen.getByRole("button", { name: "Save a passkey for next time" })).toBeTruthy();
+  });
+
+  it("the retry of /finish failing again (not 410) keeps the retry", async () => {
+    pk.runPasskey.mockResolvedValue({ ok: true, credential_id: "c1" });
+    api.finishSession.mockRejectedValue(new Error("offline"));
+    render(<PasskeyStep session={session} result={r("step_up")} onUpdated={vi.fn()} />);
+    fireEvent.click(signInBtn());
+    fireEvent.click(await screen.findByRole("button", { name: "Update my result" }));
+    await waitFor(() => expect(api.finishSession).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole("button", { name: "Update my result" })).toBeTruthy();
+  });
+
   it("pass: no sign-in, only an offer to save one when the device has none", () => {
     render(<PasskeyStep session={session} result={r("pass")} onUpdated={vi.fn()} />);
     expect(screen.queryByTestId("passkey-btn")).toBeNull();
