@@ -199,7 +199,7 @@ Calin carries the heaviest share. Matei and Tudor never need the frontend: they 
 
 | Person | Owns | Share |
 | --- | --- | --- |
-| **Calin** | Accounts and infra (Neon EU + 3 branches, GitHub, Cloudflare Tunnel / Render, LLM key with spending limit, `.env.example`) · first draft of all contracts · the whole frontend · Motion-Noise Pursuit end to end (UI + frame streamer) · Light & Move and Hand Over Face end to end (UI + feature extraction) · trap rendering + X-ray mode · stage view, bank scene · integration, deploy, demo backups | ~50% |
+| **Calin** | Accounts and infra (Neon EU + 3 branches, GitHub, Cloudflare Tunnel / Render, LLM key (Anthropic, ~$7 prepaid in total), `.env.example`) · first draft of all contracts · the whole frontend · Motion-Noise Pursuit end to end (UI + frame streamer) · Light & Move and Hand Over Face end to end (UI + feature extraction) · trap rendering + X-ray mode · stage view, bank scene · integration, deploy, demo backups | ~50% |
 | **Matei** | Backend core: sessions, nonces, random test plans (colour schedules, gesture commands, rotation angles, trap configs) · scoring engine · database tables, migrations, seed script · passkey verification (py_webauthn) · canary check | ~25% |
 | **Tudor** | Pure JS feature modules: `pursuit.js`, `mirrorHand.js`, `passive.js` · attacks: browser-use agent, Playwright smart bot, frame-differencing solver, OBS replay · trap wording pool · calibration notebook | ~25% |
 
@@ -263,7 +263,7 @@ The review scored the recommended version about 4 / 4 / 3.5 / 3.5–4 / 4.5 (pro
 ## 12. Before the event
 
 - [ ] Check the hackathon rules on pre-written code
-- [ ] Accounts and API keys, including an LLM key for browser-use (with spending limit)
+- [ ] Accounts and API keys, including an LLM key for browser-use (Anthropic, ~$7 prepaid in total)
 - [ ] Install OBS and set up its virtual camera
 - [ ] Test phones: at least one iPhone and one Android
 - [ ] Hotspot or travel router

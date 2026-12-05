@@ -10,7 +10,7 @@ Everyone works in parallel. The only shared dependency is `contracts/`, drafted 
 
 ## Step 0: together, ~1 hour
 
-- [ ] **Calin:** repo access for Matei and Tudor, protect `main`
+- [x] **Calin:** repo access for Matei and Tudor (`main` can't be protected: team rule, see GitHub below)
 - [ ] **Calin:** first draft of `contracts/README.md` (API, feature, bot contracts) with Claude, shared within 20–30 min
 - [ ] **Matei:** review the API contract; turn it into Pydantic models
 - [ ] **Tudor:** review the feature contract; add example JSON files
