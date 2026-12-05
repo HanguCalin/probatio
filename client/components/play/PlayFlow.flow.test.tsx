@@ -102,6 +102,7 @@ describe("PlayFlow test gates and result", () => {
     expect(api.postResults).toHaveBeenCalledWith(session, "pursuit", GOOD, 10000);
     expect(row().textContent).toContain("Cleared");
     expect(card.textContent).toContain("93% human");
+    expect(card.querySelector('[role="img"]')?.getAttribute("aria-label")).toMatch(/Your result/);
     expect(api.postSignals.mock.invocationCallOrder[0]).toBeLessThan(api.finishSession.mock.invocationCallOrder[0]);
     expect(api.finishSession).toHaveBeenCalledTimes(1);
   });

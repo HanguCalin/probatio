@@ -2,7 +2,7 @@
 
 import type { CSSProperties } from "react";
 import type { Trap } from "@/lib/api/types";
-import { tripTrap } from "@/lib/traps/store";
+import { fieldName, tripTrap } from "@/lib/traps/store";
 
 // Agent traps (PROJECT_PLAN §5): ordinary-looking copy people never see. hidden_dom = visually hidden
 // page code with aria-hidden (agents reading the DOM); faint_pixels = very low-contrast text (agents
@@ -44,11 +44,6 @@ const XRAY: CSSProperties = {
   padding: "4px 8px",
   fontSize: 14,
 };
-
-/** A plain field name from the visible label ("Confirm reference" → "confirm-reference"): the trap id stays internal. */
-export function fieldName(label: string): string {
-  return label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "note";
-}
 
 function copyOf(t: Trap): string {
   return t.text ?? t.label ?? "";

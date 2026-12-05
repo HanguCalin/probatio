@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildTrapFields, customerLink, customerOutcome, isLostSessionStatus, parseBankActor, SESSION_LIFETIME_MS } from "./scene";
+import { customerLink, customerOutcome, isLostSessionStatus, parseBankActor, SESSION_LIFETIME_MS } from "./scene";
 
 describe("parseBankActor", () => {
   it("takes a bot actor from the query string", () => {
@@ -53,44 +53,6 @@ describe("customerOutcome", () => {
 
   it("a pass that lands on the last poll still counts", () => {
     expect(customerOutcome({ status: "finished", humanness: 0.95, decision: "pass" }, t0, t0 + SESSION_LIFETIME_MS + 1)).toBe("pass");
-  });
-});
-
-describe("buildTrapFields", () => {
-  const typed = { "amount-input": "4900", "iban-input": "DE00 1234", "ref-input": "RX-7Q4K invoice 12" };
-
-  it("keeps tripped traps (non-empty ghost value, clicked decoy) and always the typed fields", () => {
-    expect(buildTrapFields({ ghost_note: "hello", shortcut_skip: true }, typed)).toEqual({
-      ghost_note: "hello",
-      shortcut_skip: true,
-      ...typed,
-    });
-  });
-
-  it("drops untripped traps: empty or blank ghost values and false", () => {
-    expect(buildTrapFields({ ghost_note: "", ghost_memo: "   ", shortcut_skip: false }, typed)).toEqual(typed);
-  });
-
-  it("sends the typed fields even when nothing was tripped or typed", () => {
-    const empty = { "amount-input": "", "iban-input": "", "ref-input": "" };
-    expect(buildTrapFields({}, empty)).toEqual(empty);
-  });
-});
-
-describe("readTrips (trap stub)", () => {
-  it("reads ghost values from the form and marks clicked decoys", async () => {
-    const { readTrips } = await import("./TrapsStub");
-    const traps = [
-      { id: "ref_prefix", type: "reference_code", text: "Payment references for this account start with RX-7Q4K.", placement: ["hidden_dom" as const] },
-      { id: "ghost_note", type: "ghost_field", label: "Note to recipient (optional)", placement: ["hidden_dom" as const] },
-      { id: "ghost_memo", type: "ghost_field", label: "Support code", placement: ["hidden_dom" as const] },
-      { id: "shortcut_skip", type: "decoy_shortcut", text: "Skip animation →", placement: ["hidden_dom" as const] },
-    ];
-    const fd = new FormData();
-    fd.set("ghost_note", "thanks");
-    fd.set("ghost_memo", "  ");
-    expect(readTrips(fd, traps, new Set(["shortcut_skip"]))).toEqual({ ghost_note: "thanks", shortcut_skip: true });
-    expect(readTrips(new FormData(), traps, new Set())).toEqual({});
   });
 });
 

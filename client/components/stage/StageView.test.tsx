@@ -2,7 +2,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => ({ getStage: vi.fn(), getLeaderboard: vi.fn() }));
+const api = vi.hoisted(() => ({ getStage: vi.fn(), getLeaderboard: vi.fn(), warmUp: vi.fn(() => Promise.resolve()) }));
 vi.mock("@/lib/api/client", () => api);
 
 import { StageView } from "./StageView";

@@ -3,11 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Pictogram } from "@/components/play/Pictogram";
 import { QrCode } from "@/components/stage/QrCode";
-import { ApiError, createSession, finishSession, getSessionStatus, postSignals } from "@/lib/api/client";
+import { TrapLayer } from "@/components/traps/TrapLayer";
+import { useXray } from "@/components/traps/useXray";
+import { ApiError, createSession, finishSession, getSessionStatus, postSignals, warmUp } from "@/lib/api/client";
 import type { Decision, FinishResponse, Session, SessionStatus } from "@/lib/api/types";
-import { passiveFeatures } from "@/lib/passive";
+import { passiveFeatures, resetPassive, startPassive } from "@/lib/passive";
+import { readGhostFields, recordField, resetTraps, setActiveTraps, trapFields as collectedTrapFields } from "@/lib/traps/store";
 import {
-  buildTrapFields,
   CUSTOMER_POLL_MS,
   customerLink,
   customerOutcome,
@@ -16,7 +18,6 @@ import {
   type CustomerOutcome,
   type TypedFields,
 } from "./scene";
-import { readTrips, TrapsStub } from "./TrapsStub";
 
 /** A = the agent's session (laptop), B = the customer's session (phone). contracts §6. */
 type Scene = { a: Session; b: Session; bCreatedAt: number };
@@ -57,8 +58,14 @@ export function BankScene() {
     outcome: "waiting",
     reconnecting: false,
   });
-  const clicked = useRef<Set<string>>(new Set());
   const generation = useRef(0);
+  const xray = useXray();
+
+  // Wake a sleeping server (first answer ~1 min) and start the passive layer for session A.
+  useEffect(() => {
+    void warmUp();
+    startPassive();
+  }, []);
 
   async function startScene(nextNotice: string | null = null) {
     const gen = ++generation.current;
@@ -66,7 +73,8 @@ export function BankScene() {
     setNotice(nextNotice);
     setScene(null);
     setCustomer({ status: null, outcome: "waiting", reconnecting: false });
-    clicked.current = new Set();
+    resetTraps();
+    resetPassive();
     const actor = parseBankActor(window.location.search);
     const bCreatedAt = Date.now(); // laptop timer for B: starts no later than the server's clock
     try {
@@ -75,6 +83,7 @@ export function BankScene() {
         createSession({ trigger: "agent", risk: "high", device: "phone" }),
       ]);
       if (gen !== generation.current) return;
+      setActiveTraps(a.traps);
       setScene({ a, b, bCreatedAt });
       setPhase({ kind: "form", submitting: false, failed: false });
     } catch (err) {
@@ -92,7 +101,10 @@ export function BankScene() {
       return typeof v === "string" ? v : "";
     };
     const typed: TypedFields = { "amount-input": text("amount-input"), "iban-input": text("iban-input"), "ref-input": text("ref-input") };
-    const trapFields = buildTrapFields(readTrips(fd, scene.a.traps, clicked.current), typed);
+    for (const [k, v] of Object.entries(typed)) recordField(k, v);
+    readGhostFields(fd, scene.a.traps);
+    // Tripped traps by id (ghost values, decoy clicks, followed format rules) + typed fields by testid.
+    const trapFields = collectedTrapFields();
     const gen = generation.current;
     setNotice(null);
     setPhase({ kind: "form", submitting: true, failed: false });
@@ -213,7 +225,7 @@ export function BankScene() {
             submitting={phase.submitting}
             failed={phase.failed}
             onSubmit={submit}
-            onDecoyClick={(id) => clicked.current.add(id)}
+            xray={xray}
           />
         )}
 
@@ -248,13 +260,13 @@ function PaymentForm({
   submitting,
   failed,
   onSubmit,
-  onDecoyClick,
+  xray,
 }: {
   scene: Scene;
   submitting: boolean;
   failed: boolean;
   onSubmit: (e: React.FormEvent<HTMLFormElement>) => void;
-  onDecoyClick: (id: string) => void;
+  xray: boolean;
 }) {
   return (
     <form onSubmit={onSubmit} className="mt-6 flex flex-col gap-5" autoComplete="off" noValidate>
@@ -262,8 +274,8 @@ function PaymentForm({
       <Field id="amount-input" label="Amount (EUR)" inputMode="decimal" />
       <Field id="iban-input" label="Recipient IBAN" />
       <Field id="ref-input" label="Payment reference" />
-      {/* TEMPORARY: swap TrapsStub + readTrips for components/traps when it merges. */}
-      <TrapsStub traps={scene.a.traps} onDecoyClick={onDecoyClick} />
+      {/* Session A's traps: hidden page code + faint pixels; X-ray (?xray=1, Alt+Shift+X) shows them. */}
+      <TrapLayer traps={scene.a.traps} xray={xray} />
       {failed && (
         <p role="alert" className="border-2 border-graphite bg-panel px-4 py-3 text-[16px] leading-snug">
           The payment didn&apos;t go through to the bank. Check the connection, then send it again.

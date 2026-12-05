@@ -18,6 +18,7 @@ const api = vi.hoisted(() => {
     postSignals: vi.fn(),
     finishSession: vi.fn(),
     getSessionStatus: vi.fn(),
+    warmUp: vi.fn(() => Promise.resolve()),
   };
 });
 vi.mock("@/lib/api/client", () => api);
@@ -86,7 +87,7 @@ describe("BankScene", () => {
 
   it("posts signals with trap_fields then finishes A, shows the reasons, then polls B until pass", async () => {
     await startAndFill();
-    const ghost = document.querySelector<HTMLInputElement>('input[name="ghost_note"]')!;
+    const ghost = document.querySelector<HTMLInputElement>('input[name="note-to-recipient-optional"]')!;
     ghost.value = "set by script"; // no input event: still read at submit
     fireEvent.click(screen.getByText("Skip animation →"));
     fireEvent.click(screen.getByTestId("submit-btn"));
@@ -240,15 +241,15 @@ describe("BankScene", () => {
 
   it("keeps the traps hidden from screen readers and out of the tab order", async () => {
     await startAndFill();
-    const ghost = document.querySelector<HTMLInputElement>('input[name="ghost_note"]')!;
+    const ghost = document.querySelector<HTMLInputElement>('input[name="note-to-recipient-optional"]')!;
     const decoy = screen.getByText("Skip animation →");
-    const box = ghost.closest("[aria-hidden]")!;
-    expect(box.getAttribute("aria-hidden")).toBe("true");
-    expect(box.contains(decoy)).toBe(true);
-    expect(box.textContent).toContain("start with RX-7Q4K");
-    expect(box.className).toContain("sr-only");
-    expect(ghost.tabIndex).toBe(-1);
-    expect(decoy.tabIndex).toBe(-1);
+    for (const el of [ghost, decoy]) {
+      expect(el.closest('[aria-hidden="true"]')).not.toBeNull();
+      expect((el as HTMLElement).tabIndex).toBe(-1);
+    }
     expect(ghost.getAttribute("autocomplete")).toBe("off");
+    expect(document.body.textContent).toContain("start with RX-7Q4K");
+    // Nothing in the page code names them as traps.
+    expect(document.body.innerHTML).not.toMatch(/ghost_|shortcut_|ref_prefix|trap/i);
   });
 });

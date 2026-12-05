@@ -1,5 +1,5 @@
 // /bank scene logic (contracts §6): pure functions, no DOM, no network.
-import type { Actor, Session, SessionStatus, TrapFields } from "@/lib/api/types";
+import type { Actor, Session, SessionStatus } from "@/lib/api/types";
 
 /** Sessions expire 15 minutes after creation (contracts §1). */
 export const SESSION_LIFETIME_MS = 15 * 60 * 1000;
@@ -53,15 +53,3 @@ export function customerOutcome(status: SessionStatus | null, createdAt: number,
 /** What was typed into the three payment fields, keyed by their data-testid (contracts §4). */
 export type TypedFields = { "amount-input": string; "iban-input": string; "ref-input": string };
 
-/**
- * `trap_fields` for /signals (contracts §1): under a trap id, its value only if it was tripped (a
- * ghost field's non-empty value, `true` for a clicked decoy); under each field data-testid, what
- * was typed (the server scans those for canaries).
- */
-export function buildTrapFields(tripped: Readonly<Record<string, string | boolean>>, typed: TypedFields): TrapFields {
-  const out: TrapFields = {};
-  for (const [id, v] of Object.entries(tripped)) {
-    if (v === true || (typeof v === "string" && v.trim() !== "")) out[id] = v;
-  }
-  return { ...out, ...typed };
-}
