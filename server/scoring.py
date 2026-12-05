@@ -220,8 +220,9 @@ class Rule:
             human = value >= self.lo
         else:
             human = value <= self.lo
-        return (self.good if human else self.bad,
-                f"{t.label} {value:g}{t.unit} ({t.good if human else t.bad})")
+        score = self.good if human else self.bad
+        # A weight-0 rule (e.g. pursuit corrections, DECISIONS #26) is no evidence: no reason line either.
+        return (score, f"{t.label} {value:g}{t.unit} ({t.good if human else t.bad})") if score else None
 
 
 @dataclass(frozen=True)
