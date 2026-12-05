@@ -175,7 +175,8 @@ Evidence is capped per family and in total, because one attacker can fake every 
 Families: motor (pursuit, mirror) · physical (light & move, hand over face) · behaviour (passive)
           · env (botd, webdriver, camera name, webgl renderer, input mismatch) · trap (agent traps)
 
-family_score = max of its signals, clipped to [-2, +2]   # no stacking within a family
+family_score = strongest positive + strongest negative signal, clipped to [-2, +2]
+               # no stacking within a family; bot evidence never hidden by a good signal
 client_total = sum of family_scores, capped at +3        # all client data is attacker-controllable
 prior        = +1 if returning passkey device, else 0
 L            = prior + client_total

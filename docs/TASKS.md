@@ -66,7 +66,7 @@ Everyone works in parallel. The only shared dependency is `contracts/`, drafted 
 - [ ] **Sessions:** create session, nonce, random test plan (which tests, in which order, with parameters)
 - [ ] **Random parameters:** pursuit path seed, colour schedule (slow hue shifts, ≤ 3 changes/s, no saturated red), Hand Over Face commands (2 from the pool), Mirror Hand rotation angle (30–60°), trap config (2–3 traps from Tudor's pool, session-unique canary token)
 - [ ] **Results endpoint:** accepts feature JSON per test, checks the nonce, stores in `results`
-- [ ] **Scoring engine** (`scoring.py`): families, `max` within family, clip to [−2, +2], cap client total at +3, prior +1 for returning passkey device, sigmoid → humanness %; decision tiers by action risk; fallback floor. Unit tests: "bot-like features must score under 60%", "human-like over 90%"
+- [ ] **Scoring engine** (`scoring.py`): families, strongest positive + strongest negative within a family (DECISIONS #17), clip to [−2, +2], cap client total at +3, prior +1 for returning passkey device, sigmoid → humanness %; decision tiers by action risk; fallback floor. Unit tests: "bot-like features must score under 60%", "human-like over 90%"
 - [ ] **Canary check:** did any submitted field contain this session's canary? → trap family −2
 - [ ] **Database:** tables `devices`, `sessions`, `results`, `decisions`, `leaderboard` (view), migration SQL, seed script with fake sessions
 - [ ] **Calibration mode:** when `CALIBRATION_MODE=true`, sessions can be labelled with an `actor` (`human`, `browser_use`, `smart_bot`, `replay`)

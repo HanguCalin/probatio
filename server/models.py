@@ -11,6 +11,7 @@ Actor = Literal["human", "browser_use", "smart_bot", "replay"]
 Decision = Literal["pass", "step_up", "escalate"]
 TestName = Literal["pursuit", "light_move", "hand_over_face", "mirror_hand"]
 Family = Literal["motor", "physical", "behaviour", "env", "trap"]
+Device = Literal["phone", "laptop"]
 
 TEST_NAMES: tuple[TestName, ...] = ("pursuit", "light_move", "hand_over_face", "mirror_hand")
 FAMILIES: tuple[Family, ...] = ("motor", "physical", "behaviour", "env", "trap")
@@ -22,12 +23,25 @@ FAMILIES: tuple[Family, ...] = ("motor", "physical", "behaviour", "env", "trap")
 class CreateSessionRequest(BaseModel):
     trigger: Trigger
     risk: Risk
-    credential_id: str | None = None
+    device: Device | None = Field(None, description="Plan only tests this device can run; omitted = all four")
+    nickname: str | None = Field(None, description="Leaderboard name, 1–24 characters; omitted = Subject-XXXX")
+    credential_id: str | None = Field(None, description="A passkey registered earlier; unknown ids are ignored")
     actor: Actor | None = Field(None, description="Only honoured when CALIBRATION_MODE=true")
+
+    @field_validator("nickname")
+    @classmethod
+    def _clean_nickname(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        words = ("".join(c for c in w if c.isprintable()) for w in v.split())
+        v = " ".join(w for w in words if w)
+        if not 1 <= len(v) <= 24:
+            raise ValueError("nickname must be 1–24 visible characters")
+        return v
 
 
 class PursuitParams(BaseModel):
-    seed: int
+    # The path seed stays on the server (the frame streamer reads it from the session).
     duration_ms: int
 
 
@@ -77,12 +91,20 @@ TrapPlacement = Literal["faint_pixels", "hidden_dom"]
 
 
 class Trap(BaseModel):
+    """What the client gets. The canary is only inside `text`/`label`, never a separate field."""
     id: str
     type: str
     text: str | None = None
     label: str | None = None
-    canary: str | None = None
     placement: list[TrapPlacement]
+
+
+class TrapConfig(Trap):
+    """Server-side trap, with the session-unique canary the scoring looks for."""
+    canary: str | None = None
+
+    def public(self) -> Trap:
+        return Trap.model_validate(self.model_dump(exclude={"canary"}))
 
 
 class CreateSessionResponse(BaseModel):

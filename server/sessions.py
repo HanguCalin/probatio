@@ -33,3 +33,11 @@ def load_session(store: Store, cfg: Settings, session_id: str, nonce: str, *, op
     if open_only and rec.finished_at is not None:
         raise HTTPException(409, "session already finished")
     return rec
+
+
+def pursuit_seed(rec: SessionRecord) -> int | None:
+    """The pursuit path seed for this session (server-side only; for the frame streamer in challenges.py)."""
+    for step in rec.plan:
+        if step["test"] == "pursuit":
+            return step["params"].get("seed")
+    return None

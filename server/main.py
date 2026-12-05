@@ -16,9 +16,9 @@ import passkeys
 from config import Settings, get_settings
 from models import (
     CreateSessionRequest, CreateSessionResponse, FinishRequest, FinishResponse, Health,
-    LeaderboardEntry, OkResponse, ResultsRequest, SignalsRequest, Trap,
+    LeaderboardEntry, OkResponse, ResultsRequest, SignalsRequest, TrapConfig,
 )
-from plans import make_plan
+from plans import DEVICE_TESTS, make_plan, new_pursuit_seed
 from scoring import ScoreInput, score
 from sessions import get_cfg, get_store, load_session
 from store import MemoryStore, SessionRecord, Store, good_history
@@ -71,24 +71,29 @@ def create_app(cfg: Settings | None = None, store: Store | None = None) -> FastA
         claimed = body.credential_id if body.credential_id and store.get_device(body.credential_id) else None
         if claimed:
             returning = good_history(store.device_history(claimed))
-        plan = make_plan(rng, returning_device=returning)
+        plan = make_plan(rng, returning_device=returning, device=body.device)
         traps = draw_traps(rng)
+        stored_plan = [s.model_dump() for s in plan]
+        for step in stored_plan:  # the seed is stored, never sent
+            if step["test"] == "pursuit":
+                step["params"]["seed"] = new_pursuit_seed(rng)
         sid = uuid.uuid4()
         rec = SessionRecord(
             id=str(sid),
             nonce=secrets.token_urlsafe(24),
             trigger=body.trigger,
             risk=body.risk,
-            nickname=f"Subject-{sid.hex[:4].upper()}",
-            plan=[s.model_dump() for s in plan],
+            nickname=body.nickname or f"Subject-{sid.hex[:4].upper()}",
+            plan=stored_plan,
             traps=[t.model_dump(exclude_none=True) for t in traps],
             actor=body.actor if cfg.calibration_mode else None,
             claimed_credential_id=claimed,  # unknown/stale ids are ignored, never a lock-out
             returning_device=returning,
-            requires_passkey=returning,
+            # Only a plan that was actually shortened needs the device's passkey (a phone plan is already 2 tests).
+            requires_passkey=len(plan) < len(DEVICE_TESTS[body.device]),
         )
         store.create_session(rec)
-        return CreateSessionResponse(session_id=rec.id, nonce=rec.nonce, plan=plan, traps=traps)
+        return CreateSessionResponse(session_id=rec.id, nonce=rec.nonce, plan=plan, traps=[t.public() for t in traps])
 
     @app.post("/sessions/{session_id}/results", response_model=OkResponse, tags=["sessions"])
     def post_results(session_id: str, body: ResultsRequest, store: Store = Depends(get_store),
@@ -119,7 +124,7 @@ def create_app(cfg: Settings | None = None, store: Store | None = None) -> FastA
             results=rec.results,
             passive=rec.passive or {},
             trap_fields=rec.trap_fields,
-            traps=[Trap.model_validate(t) for t in rec.traps],
+            traps=[TrapConfig.model_validate(t) for t in rec.traps],
             # A claimed device must be the one that signed in; otherwise any earlier passkey would do.
             passkey_signed_in=rec.passkey_signed_in
             and (rec.claimed_credential_id is None or rec.credential_id == rec.claimed_credential_id),

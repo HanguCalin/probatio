@@ -29,7 +29,7 @@ def test_parameters_in_range():
                 assert len(p.commands) == 2 and len(set(p.commands)) == 2
                 assert set(p.commands) <= set(HAND_COMMANDS)
             elif step.test == "pursuit":
-                assert p.seed > 0 and p.duration_ms == 10_000
+                assert p.duration_ms == 10_000 and "seed" not in p.model_dump()
 
 
 def test_colour_schedule_is_photosafe():
@@ -123,3 +123,13 @@ def test_malformed_pool_logs_and_falls_back(tmp_path, monkeypatch, caplog):
         assert "invalid" in caplog.text
     finally:
         traps.load_pool.cache_clear()
+
+
+def test_plan_matches_the_device():
+    from plans import DEVICE_TESTS
+    for seed in range(50):
+        rng = random.Random(seed)
+        assert sorted(s.test for s in make_plan(rng, False, "phone")) == ["light_move", "pursuit"]
+        assert sorted(s.test for s in make_plan(rng, False, "laptop")) == ["hand_over_face", "mirror_hand", "pursuit"]
+        short = [s.test for s in make_plan(rng, True, "laptop")]
+        assert len(short) == 2 and "pursuit" in short and set(short) <= set(DEVICE_TESTS["laptop"])

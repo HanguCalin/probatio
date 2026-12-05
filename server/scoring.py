@@ -2,9 +2,8 @@
 
     signal score  = one live test (its feature rules summed), or one passive feature, clipped to [-2, +2]
     family score  = strongest positive signal + strongest negative signal, clipped to [-2, +2]
-                    (no stacking: correlated signals never add up within a family). NOTE: the plan says
-                    plain `max`; env and trap hold only negative evidence, where `max` would keep the
-                    mildest penalty. Pending team sign-off (see PR #4).
+                    (no stacking: correlated signals never add up within a family; bot evidence never
+                    disappears behind a good signal). Team decision, see docs/DECISIONS.md.
     client_total  = sum of family scores, capped at +3   (all client data is attacker-controllable)
     prior         = +1 if a returning passkey device verified in this session
     humanness     = sigmoid(prior + client_total)
@@ -17,8 +16,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from models import FAMILIES, Decision, Family, Risk, TestName
-from traps import CANARY_WEIGHT, TRIP_WEIGHTS, Trap, find_canaries, tripped_traps
+from models import FAMILIES, Decision, Family, Risk, TestName, TrapConfig
+from traps import CANARY_WEIGHT, TRIP_WEIGHTS, find_canaries, tripped_traps
 
 CLIP = 2.0
 CLIENT_CAP = 3.0
@@ -161,7 +160,7 @@ class ScoreInput:
     results: dict[str, dict[str, Any]]          # test name -> features
     passive: dict[str, Any]
     trap_fields: dict[str, Any]
-    traps: list[Trap]
+    traps: list[TrapConfig]
     passkey_signed_in: bool = False            # signed in with a passkey that existed BEFORE this session
     returning_verified: bool = False           # returning device AND its own passkey signed in now
     requires_passkey: bool = False             # a shortened plan was granted on a claimed credential
@@ -216,7 +215,7 @@ def passive_signals(passive: dict[str, Any]) -> list[Signal]:
     return out
 
 
-def trap_signals(traps: list[Trap], *payloads: Any, trap_fields: dict[str, Any]) -> list[Signal]:
+def trap_signals(traps: list[TrapConfig], *payloads: Any, trap_fields: dict[str, Any]) -> list[Signal]:
     out = [Signal("trap", CANARY_WEIGHT, [(CANARY_WEIGHT, "A hidden page reference code was copied into the input")])
            for _ in find_canaries(traps, *payloads)]
     for t in tripped_traps(traps, trap_fields):

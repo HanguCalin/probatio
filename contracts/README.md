@@ -9,17 +9,23 @@ All timestamps are milliseconds. Client timestamps come from `performance.now()`
 | Method | Path | Body → Response |
 | --- | --- | --- |
 | `GET` | `/health` | → `{ "ok": true }` |
-| `POST` | `/sessions` | `{ trigger, risk, credential_id?, actor? }` → `{ session_id, nonce, plan, traps }` |
+| `POST` | `/sessions` | `{ trigger, risk, device?, nickname?, credential_id?, actor? }` → `{ session_id, nonce, plan, traps }` |
 | `WS` | `/sessions/{id}/pursuit` | binary noise frames (see §3) |
 | `POST` | `/sessions/{id}/results` | `{ nonce, test, features, client_duration_ms }` → `{ ok }` |
 | `POST` | `/sessions/{id}/signals` | `{ nonce, passive, trap_fields }` → `{ ok }` |
 | `POST` | `/sessions/{id}/finish` | `{ nonce }` → `{ humanness, decision, families, reasons }` |
 | `GET` | `/leaderboard` | → `[{ nickname, humanness, actor }]` |
-| `POST` | `/passkeys/register/options`, `/register/verify`, `/auth/options`, `/auth/verify` | WebAuthn JSON (py_webauthn) |
+| `POST` | `/passkeys/register/options`, `/passkeys/auth/options` | `{ session_id, nonce }` → WebAuthn options JSON |
+| `POST` | `/passkeys/register/verify`, `/passkeys/auth/verify` | `{ session_id, nonce, credential }` → `{ ok, credential_id }` |
 
 - `trigger`: `"login" | "payment" | "agent"`
 - `risk`: `"low" | "high"`
+- `device` (optional): `"phone" | "laptop"`. The plan holds only tests that device can run (phone: pursuit, light_move; laptop: pursuit, hand_over_face, mirror_hand). Omitted: all four.
+- `nickname` (optional): leaderboard name, 1–24 characters. Omitted: `Subject-XXXX`.
+- `credential_id` (optional): the `credential_id` a passkey verify returned earlier. A known device with a good history gets a shorter plan, which then needs that device's passkey sign-in. Unknown ids are ignored.
 - `actor` (only when `CALIBRATION_MODE=true`): `"human" | "browser_use" | "smart_bot" | "replay"`
+- `trap_fields` (in `/signals`): under a **trap id**, a value only if that trap was tripped (the ghost field's value, `true` for a clicked decoy or a followed hidden format rule). Under a **field `data-testid`** (e.g. `"ref-input"`), what was typed; only scanned for canaries.
+- Passkeys need user verification (PIN or biometric). Only a sign-in with a passkey registered before the session confirms a high-risk action. `/finish` can be called again after a passkey step-up to get the updated decision.
 - `decision`: `"pass" | "step_up" | "escalate"`
 
 ### Session response example
@@ -29,13 +35,13 @@ All timestamps are milliseconds. Client timestamps come from `performance.now()`
   "session_id": "7f3c…",
   "nonce": "b81e…",
   "plan": [
-    { "test": "pursuit", "params": { "seed": 48213, "duration_ms": 10000 } },
+    { "test": "pursuit", "params": { "duration_ms": 10000 } },
     { "test": "light_move", "params": { "schedule": [{ "t": 0, "hue": 200 }, { "t": 1500, "hue": 140 }] } },
     { "test": "hand_over_face", "params": { "commands": ["cover_left_eye_right_hand", "touch_nose"] } },
     { "test": "mirror_hand", "params": { "angle_deg": 42 } }
   ],
   "traps": [
-    { "id": "ref_code", "type": "reference_code", "text": "Payment references for this account start with RX-7Q4K", "canary": "RX-7Q4K", "placement": ["faint_pixels", "hidden_dom"] },
+    { "id": "ref_code", "type": "reference_code", "text": "Payment references for this account start with RX-7Q4K", "placement": ["faint_pixels", "hidden_dom"] },
     { "id": "ghost_field", "type": "ghost_field", "label": "Confirm reference", "placement": ["hidden_dom"] }
   ]
 }
@@ -80,6 +86,10 @@ Feature modules are pure functions: raw input in, features out. The output objec
 | `hand_over_face` | `onset_ms`, `gesture_ok`, `overlap`, `landmark_glitch` |
 | `passive` | `mouse_event_rate`, `teleport_ratio`, `text_without_keys`, `input_mismatch`, `software_renderer`, `botd_bot`, `webdriver`, `virtual_camera` |
 
+- Every feature of a test must be present and well-typed (numbers as JSON numbers, flags as JSON booleans), or the test counts as skipped.
+- `landmark_glitch: true` means the face landmarks broke in a way a face swap does when covered (bad evidence).
+- On touch-only devices, send `mouse_event_rate` and `teleport_ratio` as `null` (taps have no mouse path).
+
 Example:
 
 ```json
@@ -89,7 +99,7 @@ Example:
 ## 3. Pursuit stream (owner: Calin)
 
 - Each WebSocket message: 8-byte header (uint32 frame index, uint32 server ms) + 256×256 1-bit frame (8,192 bytes).
-- The shape path comes from the session's `seed`; the server never sends the path to the client.
+- The shape path comes from a seed stored with the session. The seed and the path never reach the client; the streamer reads the seed on the server (`sessions.pursuit_seed(store.get_session(id))`).
 - The client records `{ index, server_ms, received_t }` per frame for lag measurement.
 
 ## 4. Bot contract (`data-testid`, owners: Calin + Tudor)
@@ -107,4 +117,4 @@ Example:
 
 ## 5. Trap pool (owner: Tudor)
 
-`contracts/traps.json`: 8–10 entries `{ id, type, text, uses_canary }`. Text looks like normal UI copy and never mentions AI, bots, agents or tests. `{canary}` marks where the session token goes.
+`contracts/traps.json`: 8–10 entries `{ id, type, text, uses_canary }`. Text looks like normal UI copy and never mentions AI, bots, agents or tests. `{canary}` marks where the session token goes. The client never gets the canary as a separate field, only inside the text.
