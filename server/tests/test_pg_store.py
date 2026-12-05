@@ -19,7 +19,8 @@ pytestmark = pytest.mark.pg
 def pg_url(tmp_path_factory):
     srv = pgserver.get_server(str(tmp_path_factory.mktemp("pg")), cleanup_mode="stop")
     url = srv.get_uri()
-    assert migrate(url) == ["001_init.sql", "002_passkey_signed_in.sql", "003_decision_signals.sql"]
+    assert migrate(url) == ["001_init.sql", "002_passkey_signed_in.sql", "003_decision_signals.sql",
+                            "004_pursuit_started.sql"]
     assert migrate(url) == []          # second run is a no-op
     yield url
     srv.cleanup()
@@ -169,3 +170,33 @@ def test_status_and_stage_show_the_latest_finish_on_postgres(pg_client, pg_url):
         "status": "finished", "humanness": second["humanness"], "decision": "pass"}
     [entry] = [e for e in pg_client.get("/stage").json()["sessions"] if e["nickname"] == "pg-step-up"]
     assert (entry["decision"], entry["humanness"]) == ("pass", second["humanness"])
+
+
+def test_pursuit_claim_on_postgres(pg_url, pg_client, monkeypatch):
+    import challenges
+    from pg_store import PgStore
+    from tests.test_challenges import read_stream, refused, url
+
+    async def no_wait(_deadline: float) -> None:
+        return None
+    monkeypatch.setattr(challenges, "_sleep_until", no_wait)
+
+    s = new_session(pg_client)
+    with pg_client.websocket_connect(url(s)) as ws:
+        frames, end = read_stream(ws)
+    assert len(frames) == end["frames"] == 300
+    assert refused(pg_client, url(s))                         # the claim is in the database, not in memory
+
+    store = PgStore(pg_url)                                  # a fresh store (= a restarted server) agrees
+    try:
+        assert store.get_session(s["session_id"]).pursuit_started_at is not None
+        assert store.claim_pursuit(s["session_id"]) is False
+        t = new_session(pg_client)
+        assert store.claim_pursuit(t["session_id"]) is True and store.claim_pursuit(t["session_id"]) is False
+        posted = new_session(pg_client)
+        assert pg_client.post(f"/sessions/{posted['session_id']}/results", json={
+            "nonce": posted["nonce"], "test": "pursuit", "features": HUMAN["pursuit"],
+            "client_duration_ms": 1}).status_code == 200
+        assert store.claim_pursuit(posted["session_id"]) is False
+    finally:
+        store.close()

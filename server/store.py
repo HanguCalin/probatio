@@ -37,6 +37,7 @@ class SessionRecord:
     passkey_challenge_kind: str | None = None     # "register" | "auth"
     created_at: datetime = field(default_factory=utcnow)
     finished_at: datetime | None = None
+    pursuit_started_at: datetime | None = None    # the one pursuit stream was claimed (contracts §3)
     decision: dict[str, Any] | None = None
 
 
@@ -56,6 +57,7 @@ class Store(Protocol):
     def add_result(self, session_id: str, test: str, features: dict[str, Any], client_duration_ms: float) -> bool: ...
     def set_signals(self, session_id: str, passive: dict[str, Any], trap_fields: dict[str, Any]) -> None: ...
     def finish(self, session_id: str, decision: dict[str, Any]) -> None: ...
+    def claim_pursuit(self, session_id: str) -> bool: ...
     def finished_sessions(self, limit: int | None = None) -> list[SessionRecord]: ...
     def set_challenge(self, session_id: str, challenge: bytes | None, kind: str | None) -> None: ...
     def mark_passkey(self, session_id: str, credential_id: str, signed_in: bool) -> None: ...
@@ -108,6 +110,15 @@ class MemoryStore:
             if rec.finished_at is None:
                 rec.finished_at = utcnow()
             rec.decision = decision
+
+    def claim_pursuit(self, session_id: str) -> bool:
+        """Start the session's one pursuit stream. False if already started, finished, or a pursuit result exists."""
+        with self._lock:
+            rec = self._sessions.get(session_id)
+            if rec is None or rec.pursuit_started_at or rec.finished_at or "pursuit" in rec.results:
+                return False
+            rec.pursuit_started_at = utcnow()
+            return True
 
     def finished_sessions(self, limit: int | None = None) -> list[SessionRecord]:
         """The latest `limit` finished sessions (all if None or 0), oldest first, as deep copies."""
