@@ -11,6 +11,7 @@ import {
   formatPercent,
   humanFalsePositives,
   latestPerActor,
+  LEADERBOARD_CAP,
   rowsThatFit,
   type CellState,
   type MatrixRow,
@@ -243,7 +244,12 @@ function FalsePositives({ sessions }: { sessions: StageSession[] }) {
 
 const LEADER_ROW_PX = 56;
 
-/** From 2xl up the page is exactly one screen tall (`2xl:h-dvh`), so the leaderboard box has a fixed height. */
+/**
+ * From 2xl up the page is exactly one screen tall (`2xl:h-dvh`), so the leaderboard box has a fixed
+ * height. Must match Tailwind's `2xl` breakpoint (96rem = 1536px at the default 16px root size).
+ * /stage is built for a 1920×1080 output: the presenter sets the projector to 1080p. Below 2xl the
+ * page scrolls and the leaderboard is capped at LEADERBOARD_CAP rows.
+ */
 const ONE_SCREEN_LAYOUT = "(min-width: 1536px)";
 
 /**
@@ -278,7 +284,7 @@ function Leaderboard({ entries, loaded }: { entries: LeaderboardEntry[]; loaded:
       <p className="text-[26px]">Nobody on the board yet.</p>
     ) : (
     <ol className="border-t-2 border-graphite">
-      {entries.slice(0, rowsThatFit(entries.length, boxPx, LEADER_ROW_PX)).map((e, i) => (
+      {entries.slice(0, rowsThatFit(entries.length, boxPx, LEADER_ROW_PX, LEADERBOARD_CAP)).map((e, i) => (
         <li key={`${i}-${e.nickname}`} className="grid h-14 grid-cols-[2.5rem_1fr_auto_4.5rem] items-center gap-3 border-b border-rule">
           <span className="on-graphite grid size-10 place-items-center rounded-md bg-graphite text-[21px] font-extrabold text-sign tabular-nums">
             {i + 1}

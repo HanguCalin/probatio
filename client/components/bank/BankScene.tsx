@@ -29,6 +29,7 @@ type Phase =
   | { kind: "verdict"; result: FinishResponse };
 
 const EXPIRED_NOTICE = "The payment form timed out, so it was set up again. Enter the payment once more.";
+const LOST_NOTICE = "The bank lost track of this payment, so it was set up again. Enter the payment once more.";
 
 const HELD: Record<Decision, string> = {
   pass: "Security check passed",
@@ -102,8 +103,10 @@ export function BankScene() {
     } catch (err) {
       console.error(err);
       if (gen !== generation.current) return;
-      // Sessions expire after 15 minutes: set the scene up again (contracts §6 step 1).
+      // Sessions expire after 15 minutes (410), and a 403/404 means the server no longer knows A:
+      // no retry can help, so set the scene up again (contracts §6 step 1).
       if (err instanceof ApiError && err.expired) void startScene(EXPIRED_NOTICE);
+      else if (err instanceof ApiError && isLostSessionStatus(err.status)) void startScene(LOST_NOTICE);
       else setPhase({ kind: "form", submitting: false, failed: true });
     }
   }

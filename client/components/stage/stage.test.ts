@@ -191,6 +191,12 @@ describe("rowsThatFit", () => {
     expect(rowsThatFit(20, 0, 56)).toBe(20);
   });
 
+  it("caps rows when the layout doesn't fix the height, but never when it does", () => {
+    expect(rowsThatFit(20, null, 56, 8)).toBe(8);
+    expect(rowsThatFit(5, null, 56, 8)).toBe(5);
+    expect(rowsThatFit(20, 2 + 56 * 12, 56, 8)).toBe(12); // the 2xl cut is not capped
+  });
+
   it("cuts to whole rows (2px for the top rule), at least one, at most all", () => {
     expect(rowsThatFit(20, 2 + 56 * 5, 56)).toBe(5);
     expect(rowsThatFit(20, 2 + 56 * 5 - 1, 56)).toBe(4);

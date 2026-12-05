@@ -95,12 +95,14 @@ describe("StageView", () => {
     });
     afterEach(() => vi.unstubAllGlobals());
 
-    it("shows every row below 2xl, where the box grows with its content (even if it measures small)", async () => {
+    it("shows up to 8 rows below 2xl, where the box grows with its content (even if it measures small)", async () => {
       wide = false;
       boxPx = 58; // what a one-row box measures: must not feed back into a one-row cut
+      api.getLeaderboard.mockResolvedValue([...entries, ...entries.map((e) => ({ ...e, nickname: `${e.nickname}b` }))]);
       render(<StageView />);
       await flush();
       expect(screen.getAllByText(/^Player-\d$/)).toHaveLength(8);
+      expect(screen.queryAllByText(/^Player-\db$/)).toHaveLength(0);
     });
 
     it("cuts to whole rows that fit when the one-screen layout fixes the height", async () => {

@@ -81,11 +81,16 @@ export function formatPercent(v: number | null | undefined): string {
   return `${Math.round(Math.min(1, Math.max(0, v)) * 100)}%`;
 }
 
+/** Leaderboard rows shown when the layout doesn't fix the box height (below 2xl). */
+export const LEADERBOARD_CAP = 8;
+
 /**
- * How many fixed-height rows to show in a box so none is cut in half. `boxPx` null (the layout
- * doesn't fix the box height) or not positive (not laid out yet): show them all. At least one row.
+ * How many fixed-height rows to show in a box so none is cut in half. `boxPx` null means the layout
+ * doesn't fix the box height: show up to `cap` rows. Not positive (not laid out yet): show them all.
+ * Otherwise as many whole rows as fit, at least one.
  */
-export function rowsThatFit(total: number, boxPx: number | null, rowPx: number): number {
-  if (boxPx === null || !(boxPx > 0) || !(rowPx > 0)) return total;
+export function rowsThatFit(total: number, boxPx: number | null, rowPx: number, cap = Infinity): number {
+  if (boxPx === null) return Math.min(total, cap);
+  if (!(boxPx > 0) || !(rowPx > 0)) return total;
   return Math.min(total, Math.max(1, Math.floor((boxPx - 2) / rowPx)));
 }

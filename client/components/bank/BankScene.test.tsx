@@ -136,6 +136,23 @@ describe("BankScene", () => {
     expect(screen.getByRole("button", { name: "Start again" })).toBeTruthy();
   });
 
+  it.each([403, 404])("sets the scene up again on a %i from A's /signals or /finish", async (code) => {
+    await startAndFill();
+    api.postSignals.mockRejectedValueOnce(new api.ApiError(code));
+    fireEvent.click(screen.getByTestId("submit-btn"));
+    await flush();
+    expect(api.createSession).toHaveBeenCalledTimes(4);
+    expect(screen.getByText(/lost track of this payment, so it was set up again/)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    fireEvent.change(screen.getByTestId("amount-input"), { target: { value: "10" } });
+    api.finishSession.mockRejectedValueOnce(new api.ApiError(code));
+    fireEvent.click(screen.getByTestId("submit-btn"));
+    await flush();
+    expect(api.createSession).toHaveBeenCalledTimes(6);
+    expect(screen.getByText(/lost track of this payment/)).toBeTruthy();
+  });
+
   it("sets the scene up again on a 410 from /finish too", async () => {
     await startAndFill();
     api.finishSession.mockRejectedValueOnce(new api.ApiError(410));
