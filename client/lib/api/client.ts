@@ -97,9 +97,12 @@ let warming: Promise<void> | null = null;
  */
 export function warmUp(): Promise<void> {
   if (!API_URL) return Promise.resolve();
+  // Only a successful wake is remembered: after a failure, "Try again" warms up again.
   warming ??= fetch(`${API_URL}/health`, { signal: timeoutSignal(WARM_UP_TIMEOUT_MS) }).then(
     () => undefined,
-    () => undefined,
+    () => {
+      warming = null;
+    },
   );
   return warming;
 }
@@ -140,7 +143,7 @@ export async function postResults(
   features: TestFeatures,
   client_duration_ms: number,
 ): Promise<void> {
-  const body = { nonce: s.nonce, test, features, client_duration_ms: Math.max(0, Math.round(client_duration_ms)) };
+  const body = { nonce: s.nonce, test, features, client_duration_ms: Number.isFinite(client_duration_ms) ? Math.max(0, Math.round(client_duration_ms)) : 0 };
   if (mockMode()) return mock.results(s, body);
   await ignoreConflict(call("POST", `${sid(s)}/results`, body));
 }

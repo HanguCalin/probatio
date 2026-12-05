@@ -32,10 +32,17 @@ vi.mock("@/lib/permissions", () => ({
 }));
 
 const GOOD = { lag_ms: 180, overshoot: 0.1, corrections: 12, err_var: 0.3 };
+const MIRROR = { learning_rate: 0.5, aftereffect: 0.3 };
+/** Every rendered test's callbacks, so a test can fire a stale one after its gate is gone. */
+const captured = vi.hoisted(() => [] as { onComplete: TestProps["onComplete"]; onSkip: TestProps["onSkip"] }[]);
+const setMockOnly = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api/mock", () => ({ setMockOnly }));
 function Stub({ onComplete, onSkip }: TestProps) {
+  captured.push({ onComplete, onSkip });
   return (
     <div>
       <button onClick={() => onComplete({ features: GOOD, client_duration_ms: 10000 })}>stub-complete</button>
+      <button onClick={() => onComplete({ features: MIRROR, client_duration_ms: 20000 })}>stub-complete-mirror</button>
       <button onClick={() => { onComplete({ features: GOOD, client_duration_ms: 1 }); onComplete({ features: GOOD, client_duration_ms: 2 }); }}>stub-twice</button>
       <button onClick={() => onComplete({ features: { ...GOOD, lag_ms: null } as never, client_duration_ms: 1 })}>stub-incomplete</button>
       <button onClick={() => { onSkip(); onComplete({ features: GOOD, client_duration_ms: 1 }); }}>stub-skip-then-complete</button>
@@ -71,6 +78,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  captured.length = 0;
   vi.restoreAllMocks();
   Object.values(api).forEach((f) => typeof f === "function" && "mockReset" in f && (f as ReturnType<typeof vi.fn>).mockReset());
   window.history.replaceState(null, "", "/");
@@ -148,5 +156,46 @@ describe("PlayFlow test gates and result", () => {
     window.history.replaceState(null, "", "/play?actor=root");
     render(<PlayFlow />);
     await waitFor(() => expect(api.createSession).toHaveBeenLastCalledWith(expect.objectContaining({ actor: "human" })));
+  });
+});
+
+describe("PlayFlow: late callbacks and timeouts", () => {
+  const two: Session = { ...session, plan: [session.plan[0], { test: "mirror_hand", params: { angle_deg: 40 } }] };
+
+  it("a stale callback from an earlier test, after the result screen is up, changes nothing", async () => {
+    api.createSession.mockResolvedValue(two);
+    await toFirstTest();
+    fireEvent.click(screen.getByText("stub-complete"));
+    await waitFor(() => expect(row().textContent).toContain("Cleared"));
+    const first = captured[0];
+    fireEvent.click(await screen.findByTestId("test-skip-btn"));
+    await screen.findByTestId("result-card");
+    first.onSkip();
+    first.onComplete({ features: GOOD, client_duration_ms: 1 });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByTestId("result-card")).toBeTruthy();
+    expect(row().textContent).toContain("Cleared");
+    expect(api.postResults).toHaveBeenCalledTimes(1);
+    expect(api.finishSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("410 on /finish → the timed-out screen", async () => {
+    api.finishSession.mockRejectedValue(new FakeApiError(410));
+    await toFirstTest();
+    fireEvent.click(screen.getByText("stub-complete"));
+    expect(await screen.findByText("This check timed out")).toBeTruthy();
+  });
+
+  it("?only= reaches the mock in mock mode, and not with a real server", async () => {
+    window.history.replaceState(null, "", "/play?only=mirror_hand");
+    api.isMock.mockReturnValue(true);
+    render(<PlayFlow />);
+    await waitFor(() => expect(setMockOnly).toHaveBeenCalledWith("mirror_hand"));
+    cleanup();
+    setMockOnly.mockClear();
+    api.isMock.mockReturnValue(false);
+    render(<PlayFlow />);
+    await screen.findByTestId("start-btn");
+    expect(setMockOnly).not.toHaveBeenCalled();
   });
 });

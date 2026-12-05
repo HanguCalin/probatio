@@ -83,8 +83,10 @@ export function PlayFlow() {
   const [posting, setPosting] = useState(false);
   const [expired, setExpired] = useState(false);
   // Each test reports once; a late or second callback (socket onclose after unmount, a timer after
-  // skip) for a step already handled is ignored. A ref, so two calls in one tick can't both pass.
-  const handledStep = useRef<string | null>(null);
+  // skip) for a step already handled is ignored, however many steps later it arrives. A ref, so two
+  // calls in one tick can't both pass. Keys hold the session id, so a new session starts clean.
+  const handledSteps = useRef(new Set<string>());
+  const slotRef = useRef<HTMLDivElement>(null);
   const [reducedMotion, setReducedMotion] = useState(false);
 
   useEffect(() => {
@@ -137,7 +139,9 @@ export function PlayFlow() {
     if (firstLoad) return; // the page just opened: leave focus where the browser put it
     const active = document.activeElement;
     if (active && active !== document.body) return;
-    actionsRef.current?.querySelector<HTMLButtonElement>("button:not([disabled])")?.focus();
+    // A test gate has its controls inside the (lazy-loaded) test: focus its container instead.
+    const button = actionsRef.current?.querySelector<HTMLButtonElement>("button:not([disabled])");
+    (button ?? slotRef.current)?.focus();
   }, [viewKey, run]);
 
   // Back to a clean first gate: no session (the loading screen shows), nothing asked, nothing decided.
@@ -241,8 +245,8 @@ export function PlayFlow() {
 
   const stepKey = `${session.session_id}:${step}`;
   function claim(): boolean {
-    if (handledStep.current === stepKey) return false;
-    handledStep.current = stepKey;
+    if (handledSteps.current.has(stepKey)) return false;
+    handledSteps.current.add(stepKey);
     return true;
   }
 
@@ -299,19 +303,21 @@ export function PlayFlow() {
         {step > 0 && current && item && (
           <>
             <p className="mt-5 max-w-[40ch] text-[17px] leading-relaxed">{current.what}</p>
-            {posting ? (
-              <p className="mt-4 text-[17px]" role="status">Saving…</p>
-            ) : (
-              <TestSlot
-                key={`${session.session_id}:${step}`}
-                item={item}
-                session={session}
-                device={device}
-                reducedMotion={reducedMotion}
-                onComplete={(r) => complete(item.test, r)}
-                onSkip={skip}
-              />
-            )}
+            <div ref={slotRef} tabIndex={-1} className="outline-none">
+              {posting ? (
+                <p className="mt-4 text-[17px]" role="status">Saving…</p>
+              ) : (
+                <TestSlot
+                  key={`${session.session_id}:${step}`}
+                  item={item}
+                  session={session}
+                  device={device}
+                  reducedMotion={reducedMotion}
+                  onComplete={(r) => complete(item.test, r)}
+                  onSkip={skip}
+                />
+              )}
+            </div>
           </>
         )}
 

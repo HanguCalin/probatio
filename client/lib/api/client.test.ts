@@ -203,13 +203,32 @@ describe("session routes with a server URL", () => {
 
 describe("warmUp", () => {
   it("GETs /health once per page load and never rejects", async () => {
-    const fetch = vi.fn().mockRejectedValue(new Error("asleep"));
+    const fetch = vi.fn().mockResolvedValue(new Response("{}"));
     vi.stubGlobal("fetch", fetch);
     const c = await load({ url: "https://api.example.test" });
     await expect(c.warmUp()).resolves.toBeUndefined();
     await c.warmUp();
     expect(fetch).toHaveBeenCalledTimes(1);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("down")));
+    vi.resetModules();
+    await expect((await import("./client")).warmUp()).resolves.toBeUndefined();
     expect(fetch.mock.calls[0][0]).toBe("https://api.example.test/health");
+  });
+  it("a failed wake is not remembered: the next call tries again", async () => {
+    const fetch = vi.fn().mockRejectedValueOnce(new Error("asleep")).mockResolvedValue(new Response("{}"));
+    vi.stubGlobal("fetch", fetch);
+    const c = await load({ url: "https://api.example.test" });
+    await c.warmUp();
+    await c.warmUp();
+    await c.warmUp();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+  it("a non-finite duration is sent as 0, not null", async () => {
+    const fetch = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", fetch);
+    const c = await load({ url: "https://api.example.test" });
+    await c.postResults({ session_id: "s", nonce: "n" }, "pursuit", {}, NaN);
+    expect(JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body)).client_duration_ms).toBe(0);
   });
   it("mock mode: no request", async () => {
     const fetch = vi.fn();
