@@ -1,5 +1,4 @@
 -r requirements.txt
 pytest==9.2.0
-httpx==0.29.0
 # Embedded Postgres for local database tests (no Neon needed)
 pgserver==0.1.4; python_version < "3.13"   # no 3.13+ build: DB tests and devdb.py skip
