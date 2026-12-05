@@ -16,7 +16,7 @@ import { SkipButton } from "../SkipButton";
 import { completeFeatures, FEATURE_KEYS, type TestProps } from "../types";
 import { createLightMoveRun } from "./run";
 import { cssColour, FADE_MS, safeSchedule, testDuration } from "./schedule";
-import { loadFaceDetector, type LoadedDetector } from "./vision/faceDetector";
+import { loadFaceDetector, type LoadedFaceDetector } from "@/lib/vision/mediapipe";
 
 /** How long a "we'll skip this one" line stays before moving on. */
 const FAIL_NOTICE_MS = 2500;
@@ -35,7 +35,7 @@ export default function LightMoveTest({ params, reducedMotion, onComplete, onSki
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const runRef = useRef<ReturnType<typeof createLightMoveRun> | null>(null);
-  const detectorRef = useRef<Promise<LoadedDetector> | null>(null);
+  const detectorRef = useRef<Promise<LoadedFaceDetector> | null>(null);
   const settled = useRef(false);
   const failTimer = useRef<number | undefined>(undefined);
   const callbacks = useRef({ onComplete, onSkip });

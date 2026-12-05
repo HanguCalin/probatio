@@ -6,8 +6,8 @@ const mocks = vi.hoisted(() => ({
   readFace: vi.fn(),
   lightMoveFeatures: vi.fn(),
 }));
-vi.mock("./vision/faceDetector", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./vision/faceDetector")>()),
+vi.mock("./faceSample", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./faceSample")>()),
   detectMs: () => 5,
   patchContext: () => ({}),
   readFace: mocks.readFace,
@@ -18,7 +18,7 @@ vi.mock("./features", async (importOriginal) => ({
 }));
 
 import { createLightMoveRun, type RunCallbacks } from "./run";
-import type { LoadedDetector } from "./vision/faceDetector";
+import type { LoadedFaceDetector } from "@/lib/vision/mediapipe";
 
 let now = 0;
 let rafQueue: FrameRequestCallback[] = [];
@@ -38,8 +38,8 @@ function fakeVideo() {
   };
 }
 
-const loaded: LoadedDetector = {
-  detector: { close: vi.fn() } as unknown as LoadedDetector["detector"],
+const loaded: LoadedFaceDetector = {
+  detector: { close: vi.fn() } as unknown as LoadedFaceDetector["detector"],
   delegate: "CPU",
   makeCpu: () => Promise.reject(new Error("n/a")),
 };
@@ -228,7 +228,7 @@ describe("createLightMoveRun", () => {
   });
 
   it("stops the camera when disposed while waiting for the detector", async () => {
-    let resolveDetector: (d: LoadedDetector) => void = () => {};
+    let resolveDetector: (d: LoadedFaceDetector) => void = () => {};
     const video = fakeVideo();
     const cb = callbacks();
     const run = createLightMoveRun(
