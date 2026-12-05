@@ -38,7 +38,7 @@ Everyone works in parallel. The only shared dependency is `contracts/`, drafted 
 - [ ] Radar chart + result card
 - [ ] Stage view: radars side by side, QR leaderboard, attack matrix, "human false positives" view
 - [ ] Trap rendering from the server's trap config + X-ray mode
-- [ ] Bank scene: agent request → phone push → step-up → passkey
+- [ ] Bank scene: agent request → QR scan on the phone → step-up → passkey (contracts §6)
 - [ ] UI style (Calin is choosing it); reduced-motion mode, no strobing
 
 ### Tests (end to end)

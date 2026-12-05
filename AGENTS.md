@@ -53,7 +53,7 @@ Owners fill these in when their folder is set up.
 
 - **Commits:** Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`…). **No AI attribution:** no `Co-Authored-By: Claude …` or other AI trailer, no "Generated with …" line, in commits or PR descriptions.
 - **Branches:** `<name>/<topic>` (e.g. `matei/scoring`). Merge to `main` through a PR; never push to `main` directly.
-- **Code:** TypeScript strict; typed Python (type hints, Pydantic models). Feature modules in `client/lib/features/` are pure functions: no DOM, no network.
+- **Code:** TypeScript strict; typed Python (type hints, Pydantic models). Feature modules in `client/lib/features/` are plain JavaScript (shapes documented in each module's header, DECISIONS #28) and pure functions: no DOM, no network.
 - **Before every commit of implemented work:** tests pass **and** the review loop (§11) is done.
 
 ## 7. Hard rules: privacy and security
@@ -64,7 +64,7 @@ Owners fill these in when their folder is set up.
 
 ## 8. Design rules (from our decisions)
 
-- The server randomises every stimulus (paths, colours, commands, angles, traps); the client never receives the answer.
+- The server randomises every stimulus (paths, colours, commands, angles, traps); the client never receives the answer during the test (the pursuit path arrives only after the last frame, DECISIONS #24).
 - Scoring: within a family, strongest positive + strongest negative signal, clipped to [−2, +2]; cap the client total at +3. Never sum correlated signals, and never let a good signal hide bot evidence.
 - A missing or declined test routes to the fallback floor (passkey + lower limit), never to an easy pass.
 - Never hard-block a user: pass, step up, or escalate.

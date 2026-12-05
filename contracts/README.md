@@ -1,6 +1,6 @@
-# Contracts (DRAFT v2, for review)
+# Contracts (v2)
 
-The shapes everyone builds against, so nobody waits for anybody. Once Matei and Tudor approve the pull request, this file is frozen: change it only when all three agree (AGENTS.md §4).
+The shapes everyone builds against, so nobody waits for anybody. Agreed by all three (PRs #9, #10). This file is frozen: change it only when all three agree (AGENTS.md §4).
 
 All timestamps are milliseconds. Client timestamps come from `performance.now()`, relative to the start of the test.
 
@@ -12,7 +12,8 @@ v2 keeps every decision from PR #9 (DECISIONS #17–#22) and only adds what was 
 | --- | --- | --- |
 | §1 | **New:** `GET /sessions/{id}?nonce=` (the bank laptop polls the customer's outcome) and `GET /stage` (projector data) | Matei |
 | §1 | Written down: error codes, session expiry, how to skip a test, `families` keys, trap `placement` values, Hand Over Face command pool (all match `server/` today) | nobody |
-| §3 | **Changed design:** the WebSocket needs `?nonce=`; the server sends the shape path *after* the last frame, as a JSON end message; one stream per session; byte and bit order. Replaces "the path never reaches the client", because `pursuit.js` needs the path to compute its features. Needs a team decision (proposed DECISIONS #23, see the PR) | Calin (streamer + client), Tudor (`target` mapping; `attacks/frame_diff.py` must send the nonce and stop at the end message), Matei (only if the one-stream rule needs a store field) |
+| §2 | **New raw inputs:** passive `inputs` and `env.mobile`, `env.webdriver`, `env.botd`; Mirror Hand `path`, `cursor`, `phases`. Raw formats only: no feature key changes. Decided: DECISIONS #27 | Calin (collectors, Mirror Hand UI) |
+| §3 | **Changed design:** the WebSocket needs `?nonce=`; the server sends the shape path *after* the last frame, as a JSON end message; one stream per session; byte and bit order. Replaces "the path never reaches the client", because `pursuit.js` needs the path to compute its features. Decided: DECISIONS #24 | Matei (streamer, DECISIONS #23), Calin (client), Tudor (`target` mapping; `attacks/frame_diff.py` must send the nonce and stop at the end message), Matei (only if the one-stream rule needs a store field) |
 | §4 | **New test IDs:** `sensors-allow-btn`, `test-skip-btn`, `mirror-area`, `passkey-btn` | Calin, Tudor |
 | §6 | **New:** bank scene flow: two sessions (agent on the laptop, customer on the phone). The phone joins by **QR scan** instead of the planned push notification (no push service needed) | Calin; team OK on the plan change |
 | §7 | **New:** demo setup: calibration mode on, `?actor=` in the `/play` URL for bots, fixed HTTPS hostname for passkeys | all |
@@ -123,9 +124,29 @@ Feature modules are pure functions: raw input in, features out. The output objec
   "face":    [{ "t": 0, "box_w": 0.31, "skin_rgb": [182, 141, 120], "landmarks": [] }],
   "hands":   [{ "t": 0, "landmarks": [] }],
   "keys":    [{ "t": 0, "event": "down", "field": "ref-input" }],
-  "env":     { "webgl_renderer": "ANGLE (Apple, M2)", "touch_points": 5, "camera_labels": ["FaceTime HD Camera"] }
+  "inputs":  [{ "t": 0, "field": "ref-input", "inputType": "insertText", "length": 1 }],
+  "env":     { "webgl_renderer": "ANGLE (Apple, M2)", "touch_points": 5, "camera_labels": ["FaceTime HD Camera"],
+               "mobile": false, "webdriver": false, "botd": "notbot" }
 }
 ```
+
+- `inputs` (passive): one entry per `input` event; `inputType` is `InputEvent.inputType`, `length` the field's value length after the event. Without it `text_without_keys` is `null` (DECISIONS #27).
+- `env.mobile`: `navigator.userAgentData?.mobile`, or a user-agent check. `env.webdriver`: `navigator.webdriver`. `env.botd`: the BotD verdict, `result.bot ? "bot" : "notbot"`. Leave out any of the three when unknown (for example BotD failed): the feature becomes `null`.
+
+Mirror Hand (`mirrorHand.js`):
+
+```json
+{
+  "path":   [{ "x": 40, "y": 200 }],
+  "cursor": [{ "t": 0, "x": 41, "y": 198 }],
+  "phases": [{ "phase": "baseline", "t0": 0, "t1": 5000, "angle_deg": 0 },
+             { "phase": "rotated", "t0": 5000, "t1": 15000, "angle_deg": 42 },
+             { "phase": "washout", "t0": 15000, "t1": 20000, "angle_deg": 0 }]
+}
+```
+
+- `path` and `cursor` use the same units (px within `mirror-area`); `t`, `t0` and `t1` use the same test clock.
+- `path`: the polyline to trace, in tracing order. `cursor`: the **displayed** cursor (after rotation). `angle_deg`: the rotation applied in that phase (the plan's `angle_deg` in `rotated`, 0 elsewhere); each hand movement `(dx, dy)` is rotated by `[cos −sin; sin cos]` in screen coordinates.
 
 ### Feature outputs per test
 
@@ -147,7 +168,7 @@ Example:
 { "test": "pursuit", "features": { "lag_ms": 182, "overshoot": 0.14, "corrections": 11, "err_var": 0.32 } }
 ```
 
-## 3. Pursuit stream (owner: Calin)
+## 3. Pursuit stream (owner: Matei; client: Calin)
 
 The client opens `WS /sessions/{id}/pursuit?nonce=…` when the user starts the test. The stream starts on connect.
 

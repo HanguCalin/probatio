@@ -48,6 +48,12 @@ Full material in `docs/research/`: the ranked shortlist report, the prior-art ca
 | 20 | Passkey calls bound to the session (`session_id` + `nonce`); `trap_fields` meaning fixed; optional `nickname`; `landmark_glitch: true` = bad; touch devices send mouse features as `null` | Clarifications from PR #4 |
 | 21 | **Canary → human step-up**, not escalation | A human using an AI assistant trips the canary too |
 | 22 | "Fewer tests for low-risk sessions": later, after H12 | Scope |
+| 23 | **Work split update:** the pursuit frame streamer (`server/challenges.py`) and the Render server deploy move from Calin to Matei. Calin keeps the pursuit client UI, the Vercel client deploy and the production secrets | Matei's backend checklist was done and CI green; Calin carried ~50% |
+| 24 | **The pursuit path reaches the client only after the last frame** (JSON end message, one stream per session); during the test the client gets only noise frames | `pursuit.js` computes the features on the client and needs the path. Trade-offs: a dropped stream is not retried (Wi-Fi drop → fallback floor, never a block); client features can be faked, so they stay capped |
+| 25 | **Bank scene: the phone joins by QR scan**, not a push notification; two sessions (agent on the laptop, customer on the phone) | No push service needed; an agent caught in its own session can never reach `pass` (contracts §6) |
+| 26 | **Pursuit scoring rules (Tudor's proposal, PR #12):** `lag_ms` 100–500 ms (+0.6 / −1.0), `overshoot` ≥ 0.05 (+0.4 / −0.6), `err_var` ≥ 0.15 (+0.6 / −1.2), and **`corrections` no longer scores**: it keeps its entry with weight 0 (`good: 0, bad: 0`), because the weights file must list every contract feature and the feature is still sent. Matei applies them in `server/scoring_weights.json`; recalibrate at H16 with real plays | With the current rules, bots that add human-like delay and noise score +0.4 on pursuit (look human); these turn them to −1.2 while the synthetic human stays at +1.6. `corrections ≥ 3` separates nobody: people and noisy bots both make ~70 in 10 s. Synthetic data only, so check smooth real trackers first at H16 |
+| 27 | **Raw input formats for the feature modules:** passive gets `inputs` (`InputEvent`s per field) and `env.mobile`, `env.webdriver`, `env.botd`; Mirror Hand gets `path`, `cursor`, `phases`. `jitter_rho` stays a diagnostic, not a contract feature | Without `inputs`, `text_without_keys` is always `null`. These formats never leave the browser (collectors → modules). Adding `jitter_rho` would need a new scoring rule and server check: only if calibration shows it separates |
+| 28 | **Feature modules stay plain JavaScript**, not TypeScript; input and output shapes are documented in each module's header comment | Pure maths with 38 passing tests; converting costs time and adds nothing. The Next.js app imports JS directly |
 
 ## 4. Ideas considered and parked
 
@@ -60,7 +66,7 @@ Full material in `docs/research/`: the ranked shortlist report, the prior-art ca
 
 - [ ] **UI style:** Calin is choosing it. Direction discussed: 2080 "border control" booth (dark, one neon accent, monospace HUD, result as a passport stamp, glitch on "SYNTHETIC DETECTED", reduced-motion mode, no strobing)
 - [ ] **Demo script:** deferred; draft exists in chat history (judge plays → bots fail → smart bot partly wins → leaderboard + false positives → bank finale)
-- [ ] **Contracts:** Calin drafts `contracts/README.md` in step 0
+- [x] **Contracts:** v2 agreed and merged (PRs #9, #10)
 - [ ] **Verify before citing:** MVCAP (arXiv 2609.27461), the EBA quote on SCA and authorised fraud, World/BayLDA case status, Neon free-tier limits
 - [ ] Search Devpost and the web for the name and the idea before committing
 - [ ] Check hackathon rules on pre-written code

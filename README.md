@@ -19,7 +19,7 @@ A general "are you human?" engine for the Deutsche Bank hackathon "ESTI UMAN? CA
 | --- | --- | --- |
 | `client/` | Next.js PWA: tests, collectors, stage view, bank scene | Calin |
 | `client/lib/features/` | Pure JS feature modules | Tudor |
-| `server/` | FastAPI + WebSocket + Neon: sessions, scoring, passkeys | Matei (frame streamer: Calin) |
+| `server/` | FastAPI + WebSocket + Neon: sessions, scoring, passkeys | Matei |
 | `attacks/` | browser-use agent, smart bot, frame-diff solver, OBS replay | Tudor |
 | `analysis/` | Capture page, calibration notebook | Tudor |
 | `contracts/` | Shared data shapes | All (change only by agreement) |
