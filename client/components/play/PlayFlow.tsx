@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { TEST_COMPONENTS } from "@/components/tests/registry";
-import type { TestProps, TestResult } from "@/components/tests/types";
+import { completeFeatures, FEATURE_KEYS, type TestProps, type TestResult } from "@/components/tests/types";
 import { ResultScreen } from "@/components/result/ResultScreen";
-import { createSession, isMock, postResults } from "@/lib/api/client";
+import { ApiError, createSession, isMock, postResults, warmUp } from "@/lib/api/client";
 import { setMockOnly } from "@/lib/api/mock";
 import { isTestId } from "@/lib/api/plans";
 import type { Actor, CreateSessionBody, Device, PlanItem, Session, TestId } from "@/lib/api/types";
@@ -81,6 +81,10 @@ export function PlayFlow() {
   const [outcomes, setOutcomes] = useState<Record<number, Outcome>>({});
   const [run, setRun] = useState(0);
   const [posting, setPosting] = useState(false);
+  const [expired, setExpired] = useState(false);
+  // Each test reports once; a late or second callback (socket onclose after unmount, a timer after
+  // skip) for a step already handled is ignored. A ref, so two calls in one tick can't both pass.
+  const handledStep = useRef<string | null>(null);
   const [reducedMotion, setReducedMotion] = useState(false);
 
   useEffect(() => {
@@ -98,8 +102,14 @@ export function PlayFlow() {
     let cancelled = false;
     const d = detectDevice();
     const { only } = readUrl();
-    if (only && isMock()) setMockOnly(only);
-    createSession(sessionBody(d))
+    try {
+      if (only && isMock()) setMockOnly(only);
+    } catch {
+      // production build without a server URL: createSession below shows the error screen
+    }
+    // Wake a sleeping server first: its first answer can take ~1 min, past the request timeout.
+    warmUp()
+      .then(() => createSession(sessionBody(d)))
       .then((s) => {
         if (cancelled) return;
         setDevice(d);
@@ -142,7 +152,22 @@ export function PlayFlow() {
   function retry() {
     resetFlow();
     setLoadError(false);
+    setExpired(false);
     setRun((r) => r + 1);
+  }
+
+  if (expired) {
+    return (
+      <Shell head={<Head status={null} />}>
+        <div className="mx-auto w-full max-w-xl px-5 pt-8">
+          <h1 className="text-[28px] font-extrabold leading-tight">This check timed out</h1>
+          <p className="mt-3 text-[17px] leading-relaxed">A check stays open for 15 minutes. Start a fresh one; it only takes a minute.</p>
+          <div className="mt-6">
+            <PrimaryButton onClick={retry}>Start again</PrimaryButton>
+          </div>
+        </div>
+      </Shell>
+    );
   }
 
   if (loadError) {
@@ -214,17 +239,35 @@ export function PlayFlow() {
 
   const item: PlanItem | null = step > 0 && step <= session.plan.length ? session.plan[step - 1] : null;
 
-  // A test hands back its features: post them, then move on. A failed post (network, 410) counts as
-  // skipped: the server routes the test to the fallback floor, never a block (contracts §1).
+  const stepKey = `${session.session_id}:${step}`;
+  function claim(): boolean {
+    if (handledStep.current === stepKey) return false;
+    handledStep.current = stepKey;
+    return true;
+  }
+
+  function skip() {
+    if (claim()) advance("skipped");
+  }
+
+  // A test hands back its features: post them, then move on. Incomplete features or a failed post
+  // (network) count as skipped: the server routes the test to the fallback floor, never a block
+  // (contracts §1–§2). An expired session (410) gets the "timed out" screen and a fresh start.
   async function complete(test: TestId, r: TestResult) {
-    if (!session || posting) return;
+    if (!session || !claim()) return;
+    if (!completeFeatures(r.features, FEATURE_KEYS[test])) {
+      console.warn(`${test}: incomplete features, counted as skipped`, r.features);
+      advance("skipped");
+      return;
+    }
     setPosting(true);
     try {
       await postResults(session, test, r.features, r.client_duration_ms);
       advance("cleared");
     } catch (err) {
       console.error(err);
-      advance("skipped");
+      if (err instanceof ApiError && err.expired) setExpired(true);
+      else advance("skipped");
     } finally {
       setPosting(false);
     }
@@ -266,13 +309,13 @@ export function PlayFlow() {
                 device={device}
                 reducedMotion={reducedMotion}
                 onComplete={(r) => complete(item.test, r)}
-                onSkip={() => advance("skipped")}
+                onSkip={skip}
               />
             )}
           </>
         )}
 
-        {done && <ResultScreen key={session.session_id} session={session} />}
+        {done && <ResultScreen key={session.session_id} session={session} onExpired={() => setExpired(true)} />}
 
         <GateList gates={gates} step={step} outcomeOf={(i) => outcomeOf(flow, i)} />
 

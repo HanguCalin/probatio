@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Session } from "@/lib/api/types";
 import type { Access } from "@/lib/permissions";
 
-const api = vi.hoisted(() => ({ createSession: vi.fn() }));
+const api = vi.hoisted(() => ({ createSession: vi.fn(), warmUp: vi.fn(() => Promise.resolve()) }));
 const perms = vi.hoisted(() => ({
   detectDevice: vi.fn(() => "laptop" as const),
   requestCamera: vi.fn<() => Promise<Access>>(),

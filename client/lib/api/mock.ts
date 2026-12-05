@@ -18,7 +18,14 @@ import type {
 } from "./types";
 import type { PursuitSocket } from "./client";
 
-type Stored = { session: Session; body: CreateSessionBody; results: Map<TestId, ResultsBody>; signals?: SignalsBody; finish?: FinishResponse };
+type Stored = {
+  session: Session;
+  body: CreateSessionBody;
+  results: Map<TestId, ResultsBody>;
+  signals?: SignalsBody;
+  finish?: FinishResponse;
+  streamOpened?: boolean;
+};
 const store = new Map<string, Stored>();
 
 const rand = (min: number, max: number) => Math.floor(min + Math.random() * (max - min + 1));
@@ -30,13 +37,26 @@ export function setMockOnly(t: TestId | null) {
   onlyTest = t;
 }
 
-function plan(device: CreateSessionBody["device"]): PlanItem[] {
+// Same limits as server/plans.py colour_schedule: no red band [330, 30), ≥ 60° jumps, 500–1500 ms steps, 12 s.
+const isRed = (h: number) => h >= 330 || h < 30;
+const hueGap = (a: number, b: number) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
+
+export function mockSchedule(durationMs = 12000): { t: number; hue: number }[] {
   let t = 0;
-  const schedule = [{ t: 0, hue: rand(0, 359) }];
-  while (t < 10500) {
-    t += rand(900, 1800); // ≤ 3 changes per second, by a wide margin
-    schedule.push({ t, hue: rand(0, 359) });
+  let hue = rand(30, 329);
+  const out: { t: number; hue: number }[] = [];
+  while (t < durationMs) {
+    out.push({ t, hue });
+    t += rand(500, 1500);
+    const prev = hue;
+    const options = Array.from({ length: 360 }, (_, h) => h).filter((h) => !isRed(h) && hueGap(h, prev) >= 60);
+    hue = options[rand(0, options.length - 1)];
   }
+  return out;
+}
+
+function plan(device: CreateSessionBody["device"]): PlanItem[] {
+  const schedule = mockSchedule();
   const steps: Record<TestId, PlanItem> = {
     pursuit: { test: "pursuit", params: { duration_ms: 10000 } },
     light_move: { test: "light_move", params: { schedule } },
@@ -167,10 +187,16 @@ const round3 = (v: number) => Math.round(v * 1000) / 1000;
 
 /**
  * Mock WS stream per contracts §3: binary frames at ~30 fps for `durationMs`, then one JSON end message
- * with the path, then close 1000. Motion-defined shape: static random background; inside a disc the
+ * with the path, then close 1000 (server-side close). Motion-defined shape: static random background; inside a disc the
  * noise texture moves with the shape, so a single frame shows nothing.
  */
-export function openMockPursuit(durationMs: number): PursuitSocket {
+export function openMockPursuit(s: Pick<Session, "session_id">, durationMs: number): PursuitSocket {
+  // One stream per session (§3): unknown/finished session, result already posted, or a second
+  // connection → close 1008 with no frames. Dev knob: `?drop=1` cuts the stream after ~2 s.
+  const st = store.get(s.session_id);
+  const reject = !st || !!st.finish || st.results.has("pursuit") || !!st.streamOpened;
+  if (st) st.streamOpened = true;
+  const dropAt = typeof location !== "undefined" && new URLSearchParams(location.search).get("drop") === "1" ? 60 : -1;
   const frames = Math.round((durationMs / 1000) * 30);
   const path = mockPath(frames);
   const bg = randomBits();
@@ -183,15 +209,18 @@ export function openMockPursuit(durationMs: number): PursuitSocket {
     onmessage: null,
     onclose: null,
     onerror: null,
-    close(code = 1000) {
+    // Like a real WebSocket: a client close() without a code reports 1005.
+    close(code = 1005) {
       if (closed) return;
       closed = true;
       clearInterval(timer);
       setTimeout(() => sock.onclose?.({ code }), 0);
     },
   };
-  const timer = setInterval(() => {
+  if (reject) setTimeout(() => sock.close(1008), 50);
+  const timer = reject ? undefined : setInterval(() => {
     if (closed) return;
+    if (i === dropAt) return sock.close(1006);
     if (i >= frames) {
       sock.onmessage?.({ data: JSON.stringify({ type: "end", frames, path }) });
       sock.close(1000);

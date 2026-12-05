@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { finishSession, postSignals } from "@/lib/api/client";
+import { useEffect, useRef, useState } from "react";
+import { ApiError, finishSession, postSignals } from "@/lib/api/client";
 import type { FinishResponse, Session } from "@/lib/api/types";
 import { passiveFeatures, trapFields } from "@/lib/passive";
 
@@ -12,9 +12,14 @@ const DECISION: Record<FinishResponse["decision"], string> = {
 };
 
 /** End of /play: post /signals, then /finish, then show the score. */
-export function ResultScreen({ session }: { session: Session }) {
+export function ResultScreen({ session, onExpired }: { session: Session; onExpired?: () => void }) {
   const [result, setResult] = useState<FinishResponse | null>(null);
   const [failed, setFailed] = useState(false);
+  // A ref, so a new callback each render doesn't re-run the effect (that would post /finish again).
+  const expiredRef = useRef(onExpired);
+  useEffect(() => {
+    expiredRef.current = onExpired;
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -24,11 +29,14 @@ export function ResultScreen({ session }: { session: Session }) {
       } catch (err) {
         console.error(err); // the score still comes, without the passive layer
       }
+      if (cancelled) return; // StrictMode's double run: only one /finish
       const r = await finishSession(session);
       if (!cancelled) setResult(r);
     })().catch((err) => {
       console.error(err);
-      if (!cancelled) setFailed(true);
+      if (cancelled) return;
+      if (err instanceof ApiError && err.expired && expiredRef.current) expiredRef.current();
+      else setFailed(true);
     });
     return () => {
       cancelled = true;

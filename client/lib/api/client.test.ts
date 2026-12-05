@@ -25,8 +25,14 @@ describe("createSession without a server URL", () => {
     const s = await createSession(body);
     expect(s.plan.map((p) => p.test)).toEqual(["pursuit", "light_move"]);
     expect(s.plan[0].params).toEqual({ duration_ms: 10000 });
-    // Mock traps carry the canary only inside their text, never as a separate field (contracts §5).
-    expect(s.traps.every((t) => !("canary" in t))).toBe(true);
+    // Mock traps: contract placements only, canary only inside the copy (contracts §1, §5).
+    expect(s.traps.length).toBeGreaterThan(0);
+    for (const t of s.traps) {
+      expect(Object.keys(t).sort()).toEqual(expect.arrayContaining(["id", "placement", "type"]));
+      expect(Object.keys(t).every((k) => ["id", "type", "text", "label", "placement"].includes(k))).toBe(true);
+      expect(t.placement.every((p) => p === "faint_pixels" || p === "hidden_dom")).toBe(true);
+    }
+    expect(s.traps.some((t) => /RX-[A-Z0-9]{4}/.test(t.text ?? ""))).toBe(true);
   });
 
   it("laptop gets pursuit, hand over face and mirror hand", async () => {
@@ -134,5 +140,82 @@ describe("createSession with a server URL", () => {
     const s = await createSession(body);
     expect(s.plan.map((p) => p.test)).toEqual(["pursuit"]);
     expect(console.warn).toHaveBeenCalled();
+  });
+});
+
+describe("session routes with a server URL", () => {
+  const ref = { session_id: "a b", nonce: "n/1" };
+  const ok = (v: unknown = { ok: true }) => vi.fn(async () => new Response(JSON.stringify(v)));
+
+  it("each route hits the contract path with the contract body", async () => {
+    const fetch = ok({});
+    vi.stubGlobal("fetch", fetch);
+    const c = await load({ url: "https://api.example.test" });
+    await c.postResults(ref, "pursuit", { lag_ms: 180 }, 10000.4);
+    await c.postSignals(ref, { webdriver: false } as never, { "ref-input": "x" });
+    await c.finishSession(ref);
+    await c.getSessionStatus(ref);
+    await c.getLeaderboard();
+    await c.getStage();
+    await c.passkeyOptions("auth", ref);
+    await c.passkeyVerify("register", ref, { id: "c" });
+    const calls = (fetch.mock.calls as unknown as [string, RequestInit][]).map(([url, init]) => [url, init.method, init.body && JSON.parse(String(init.body))]);
+    expect(calls).toEqual([
+      ["https://api.example.test/sessions/a%20b/results", "POST", { nonce: "n/1", test: "pursuit", features: { lag_ms: 180 }, client_duration_ms: 10000 }],
+      ["https://api.example.test/sessions/a%20b/signals", "POST", { nonce: "n/1", passive: { webdriver: false }, trap_fields: { "ref-input": "x" } }],
+      ["https://api.example.test/sessions/a%20b/finish", "POST", { nonce: "n/1" }],
+      ["https://api.example.test/sessions/a%20b?nonce=n%2F1", "GET", undefined],
+      ["https://api.example.test/leaderboard?limit=20", "GET", undefined],
+      ["https://api.example.test/stage?limit=200", "GET", undefined],
+      ["https://api.example.test/passkeys/auth/options", "POST", { session_id: "a b", nonce: "n/1" }],
+      ["https://api.example.test/passkeys/register/verify", "POST", { session_id: "a b", nonce: "n/1", credential: { id: "c" } }],
+    ]);
+  });
+
+  it("409 on /results and /signals resolves quietly; 410 rejects with ApiError.expired", async () => {
+    const c = await load({ url: "https://api.example.test" });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: "posted" }), { status: 409 })));
+    await expect(c.postResults(ref, "pursuit", {}, 1)).resolves.toBeUndefined();
+    await expect(c.postSignals(ref, {} as never, {})).resolves.toBeUndefined();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: "expired" }), { status: 410 })));
+    const err = await c.postResults(ref, "pursuit", {}, 1).catch((e) => e);
+    expect(err).toBeInstanceOf(c.ApiError);
+    expect(err.expired).toBe(true);
+    expect(err.detail).toBe("expired");
+    await expect(c.finishSession(ref)).rejects.toMatchObject({ status: 410 });
+  });
+
+  it("pursuit WebSocket: https → wss with the nonce, or NEXT_PUBLIC_WS_BASE_URL", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal("WebSocket", class { binaryType = ""; constructor(u: string) { urls.push(u); } });
+    let c = await load({ url: "https://api.example.test" });
+    expect((c.openPursuit(ref, 10000) as unknown as { binaryType: string }).binaryType).toBe("arraybuffer");
+    vi.stubEnv("NEXT_PUBLIC_WS_BASE_URL", "wss://ws.example.test/");
+    vi.resetModules();
+    c = await import("./client");
+    c.openPursuit(ref, 10000);
+    expect(urls).toEqual([
+      "wss://api.example.test/sessions/a%20b/pursuit?nonce=n%2F1",
+      "wss://ws.example.test/sessions/a%20b/pursuit?nonce=n%2F1",
+    ]);
+  });
+});
+
+describe("warmUp", () => {
+  it("GETs /health once per page load and never rejects", async () => {
+    const fetch = vi.fn().mockRejectedValue(new Error("asleep"));
+    vi.stubGlobal("fetch", fetch);
+    const c = await load({ url: "https://api.example.test" });
+    await expect(c.warmUp()).resolves.toBeUndefined();
+    await c.warmUp();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0][0]).toBe("https://api.example.test/health");
+  });
+  it("mock mode: no request", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const c = await load({});
+    await c.warmUp();
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

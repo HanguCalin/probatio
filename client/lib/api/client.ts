@@ -87,6 +87,23 @@ async function call<T>(method: "GET" | "POST", path: string, body?: unknown): Pr
   return (await res.json()) as T;
 }
 
+/** A sleeping server (Render free) can take ~1 min to answer its first request. */
+export const WARM_UP_TIMEOUT_MS = 70_000;
+let warming: Promise<void> | null = null;
+
+/**
+ * GET /health once per page load, to wake the server (and its database) before the first real request.
+ * Resolves when the server answers or the wait is over; never rejects. No-op in mock mode.
+ */
+export function warmUp(): Promise<void> {
+  if (!API_URL) return Promise.resolve();
+  warming ??= fetch(`${API_URL}/health`, { signal: timeoutSignal(WARM_UP_TIMEOUT_MS) }).then(
+    () => undefined,
+    () => undefined,
+  );
+  return warming;
+}
+
 type SessionRef = Pick<Session, "session_id" | "nonce">;
 const sid = (s: SessionRef) => `/sessions/${encodeURIComponent(s.session_id)}`;
 
@@ -187,7 +204,7 @@ export interface PursuitSocket {
 
 /** WS /sessions/{id}/pursuit?nonce= (contracts §3). Open it when the user starts: the stream starts on connect. */
 export function openPursuit(s: SessionRef, durationMs: number): PursuitSocket {
-  if (mockMode()) return openMockPursuit(durationMs);
+  if (mockMode()) return openMockPursuit(s, durationMs);
   const ws = new WebSocket(`${WS_URL}${sid(s)}/pursuit?nonce=${encodeURIComponent(s.nonce)}`);
   ws.binaryType = "arraybuffer";
   return ws as unknown as PursuitSocket;

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { mock, openMockPursuit, setMockOnly } from "./mock";
+import { mock, mockSchedule, openMockPursuit, setMockOnly } from "./mock";
 
 describe("mock server", () => {
   it("?only= gives a plan with just that test", async () => {
@@ -9,11 +9,19 @@ describe("mock server", () => {
     expect(s.plan.map((p) => p.test)).toEqual(["mirror_hand"]);
   });
 
-  it("light_move schedule never changes colour more than 3 times a second", async () => {
-    const s = await mock.createSession({ trigger: "login", risk: "low" });
-    const lm = s.plan.find((p) => p.test === "light_move")!;
-    const ts = (lm.params as { schedule: { t: number }[] }).schedule.map((x) => x.t);
-    ts.slice(1).forEach((t, i) => expect(t - ts[i]).toBeGreaterThanOrEqual(334));
+  it("light_move schedule follows the server's limits: ≥ 500 ms steps, no red, ≥ 60° jumps, 12 s", () => {
+    for (let n = 0; n < 50; n++) {
+      const sch = mockSchedule();
+      expect(sch[0].t).toBe(0);
+      expect(sch[sch.length - 1].t).toBeLessThan(12000);
+      expect(sch[sch.length - 1].t).toBeGreaterThanOrEqual(10500);
+      sch.forEach(({ hue }) => expect(hue >= 330 || hue < 30).toBe(false));
+      sch.slice(1).forEach((x, i) => {
+        expect(x.t - sch[i].t).toBeGreaterThanOrEqual(500);
+        const d = Math.abs(x.hue - sch[i].hue);
+        expect(Math.min(d, 360 - d)).toBeGreaterThanOrEqual(60);
+      });
+    }
   });
 
   it("finish: all tests posted → pass; skipped tests → step_up with a reason; webdriver → escalate", async () => {
@@ -38,8 +46,9 @@ describe("mock server", () => {
 
 describe("mock pursuit stream", () => {
   it("sends N binary frames, then the end message with the path, then closes 1000", async () => {
+    const s = await mock.createSession({ trigger: "login", risk: "low" });
     vi.useFakeTimers();
-    const sock = openMockPursuit(200); // 6 frames
+    const sock = openMockPursuit(s, 200); // 6 frames
     const got: (ArrayBuffer | string)[] = [];
     let code = -1;
     sock.onmessage = (e) => got.push(e.data);
@@ -56,8 +65,9 @@ describe("mock pursuit stream", () => {
   });
 
   it("close() before the end stops the frames and reports the code", async () => {
+    const s = await mock.createSession({ trigger: "login", risk: "low" });
     vi.useFakeTimers();
-    const sock = openMockPursuit(10000);
+    const sock = openMockPursuit(s, 10000);
     let n = 0;
     let code = -1;
     sock.onmessage = () => n++;
@@ -69,5 +79,24 @@ describe("mock pursuit stream", () => {
     vi.useRealTimers();
     expect(n).toBe(before);
     expect(code).toBe(1008);
+  });
+});
+
+describe("mock pursuit: one stream per session (§3)", () => {
+  it("a second connection, or an unknown session, closes 1008 with no frames", async () => {
+    const s = await mock.createSession({ trigger: "login", risk: "low" });
+    vi.useFakeTimers();
+    openMockPursuit(s, 10000).close();
+    for (const ref of [s, { session_id: "nope" }]) {
+      const sock = openMockPursuit(ref, 10000);
+      let n = 0;
+      let code = -1;
+      sock.onmessage = () => n++;
+      sock.onclose = (e) => (code = e.code);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(n).toBe(0);
+      expect(code).toBe(1008);
+    }
+    vi.useRealTimers();
   });
 });

@@ -24,14 +24,19 @@ export type TestProps<T extends TestId = TestId> = {
   onSkip(): void;
 };
 
-/** All features present and well-typed (no null / NaN): otherwise the test counts as skipped. */
-export function completeFeatures(f: Record<string, unknown>, keys: readonly string[]): f is TestFeatures {
-  return keys.every((k) => (typeof f[k] === "number" && Number.isFinite(f[k])) || typeof f[k] === "boolean");
-}
-
+/** Contract feature keys per test (contracts §2) and their JSON type. */
 export const FEATURE_KEYS: Record<TestId, readonly string[]> = {
   pursuit: ["lag_ms", "overshoot", "corrections", "err_var"],
   mirror_hand: ["learning_rate", "aftereffect"],
   light_move: ["color_corr", "color_lag_ms", "size_motion_corr"],
   hand_over_face: ["onset_ms", "gesture_ok", "overlap", "landmark_glitch"],
 };
+const FLAGS: ReadonlySet<string> = new Set(["gesture_ok", "landmark_glitch"]);
+
+/**
+ * Every feature of the test present and well-typed: flags as booleans, the rest as finite numbers.
+ * Otherwise the server counts the test as skipped (contracts §2), so PlayFlow skips it instead.
+ */
+export function completeFeatures(f: Record<string, unknown>, keys: readonly string[]): f is TestFeatures {
+  return keys.every((k) => (FLAGS.has(k) ? typeof f[k] === "boolean" : typeof f[k] === "number" && Number.isFinite(f[k])));
+}
