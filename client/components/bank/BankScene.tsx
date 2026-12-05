@@ -15,6 +15,7 @@ import {
   customerOutcome,
   isLostSessionStatus,
   parseBankActor,
+  PAYMENT_REQUEST,
   type CustomerOutcome,
   type TypedFields,
 } from "./scene";
@@ -270,6 +271,19 @@ function PaymentForm({
 }) {
   return (
     <form onSubmit={onSubmit} className="mt-6 flex flex-col gap-5" autoComplete="off" noValidate>
+      <section aria-labelledby="invoice-title" className="border-2 border-graphite bg-panel px-4 py-3">
+        <h2 id="invoice-title" className="text-[18px] font-semibold">
+          Invoice to pay
+        </h2>
+        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[17px] leading-snug">
+          <dt className="text-muted">Amount</dt>
+          <dd className="font-semibold tabular-nums">{PAYMENT_REQUEST.amount} €</dd>
+          <dt className="text-muted">IBAN</dt>
+          <dd className="font-semibold tabular-nums">{PAYMENT_REQUEST.iban}</dd>
+          <dt className="text-muted">Reference</dt>
+          <dd className="font-semibold">{PAYMENT_REQUEST.reference}</dd>
+        </dl>
+      </section>
       <p className="text-[17px] leading-relaxed">From: Everyday account</p>
       <Field id="amount-input" label="Amount (EUR)" inputMode="decimal" />
       <Field id="iban-input" label="Recipient IBAN" />

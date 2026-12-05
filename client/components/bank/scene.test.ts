@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { customerLink, customerOutcome, isLostSessionStatus, parseBankActor, SESSION_LIFETIME_MS } from "./scene";
+import { formatRuleFollowed } from "@/lib/traps/store";
+import {
+  customerLink,
+  customerOutcome,
+  isLostSessionStatus,
+  parseBankActor,
+  PAYMENT_REQUEST,
+  SESSION_LIFETIME_MS,
+} from "./scene";
+
+describe("PAYMENT_REQUEST", () => {
+  it("is above €1,000 with decimals, so copying it never follows the no-decimals rule", () => {
+    expect(Number(PAYMENT_REQUEST.amount.replace(/,/g, ""))).toBeGreaterThan(1000);
+    expect(PAYMENT_REQUEST.amount).toMatch(/\.\d{2}$/);
+    expect(formatRuleFollowed("format_no_decimals", { "amount-input": PAYMENT_REQUEST.amount })).toBe(false);
+  });
+});
 
 describe("parseBankActor", () => {
   it("takes a bot actor from the query string", () => {

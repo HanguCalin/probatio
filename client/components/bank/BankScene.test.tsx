@@ -85,6 +85,14 @@ describe("BankScene", () => {
     ]);
   });
 
+  it("shows the invoice to pay (fixed amount with decimals) above the form", async () => {
+    await startAndFill();
+    const invoice = screen.getByRole("region", { name: "Invoice to pay" });
+    expect(invoice.textContent).toContain("1,249.90 €");
+    expect(invoice.textContent).toContain("DE89 3704 0044 0532 0130 00");
+    expect(invoice.textContent).toContain("Invoice 2026-114");
+  });
+
   it("posts signals with trap_fields then finishes A, shows the reasons, then polls B until pass", async () => {
     await startAndFill();
     const ghost = document.querySelector<HTMLInputElement>('input[name="note-to-recipient-optional"]')!;
