@@ -18,7 +18,8 @@ def get_cfg(request: Request) -> Settings:
     return request.app.state.settings
 
 
-def load_session(store: Store, cfg: Settings, session_id: str, nonce: str, *, open_only: bool = True) -> SessionRecord:
+def find_session(store: Store, session_id: str, nonce: str) -> SessionRecord:
+    """The session, if it exists (404) and the nonce matches (403). No expiry or finished check."""
     try:
         uuid.UUID(session_id)
     except ValueError:
@@ -28,7 +29,16 @@ def load_session(store: Store, cfg: Settings, session_id: str, nonce: str, *, op
         raise HTTPException(404, "session not found")
     if not hmac.compare_digest(rec.nonce.encode(), nonce.encode()):
         raise HTTPException(403, "bad nonce")
-    if utcnow() - rec.created_at > timedelta(seconds=cfg.session_ttl_s):
+    return rec
+
+
+def is_expired(rec: SessionRecord, cfg: Settings) -> bool:
+    return utcnow() - rec.created_at > timedelta(seconds=cfg.session_ttl_s)
+
+
+def load_session(store: Store, cfg: Settings, session_id: str, nonce: str, *, open_only: bool = True) -> SessionRecord:
+    rec = find_session(store, session_id, nonce)
+    if is_expired(rec, cfg):
         raise HTTPException(410, "session expired")
     if open_only and rec.finished_at is not None:
         raise HTTPException(409, "session already finished")

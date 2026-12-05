@@ -16,11 +16,11 @@ import passkeys
 from config import Settings, get_settings
 from models import (
     CreateSessionRequest, CreateSessionResponse, FinishRequest, FinishResponse, Health,
-    LeaderboardEntry, OkResponse, ResultsRequest, SignalsRequest,
+    LeaderboardEntry, OkResponse, ResultsRequest, SessionStatus, SignalsRequest, StageResponse,
 )
 from plans import DEVICE_TESTS, make_plan, new_pursuit_seed
 from scoring import score, score_input
-from sessions import get_cfg, get_store, load_session
+from sessions import find_session, get_cfg, get_store, is_expired, load_session
 from store import MemoryStore, SessionRecord, Store, good_history
 from traps import draw_traps
 
@@ -105,6 +105,17 @@ def create_app(cfg: Settings | None = None, store: Store | None = None) -> FastA
         store.create_session(rec)
         return CreateSessionResponse(session_id=rec.id, nonce=rec.nonce, plan=plan, traps=[t.public() for t in traps])
 
+    @app.get("/sessions/{session_id}", response_model=SessionStatus, response_model_exclude_none=True,
+             tags=["sessions"])
+    def session_status(session_id: str, nonce: str = Query(...), store: Store = Depends(get_store),
+                       cfg: Settings = Depends(get_cfg)) -> SessionStatus:
+        # The bank laptop polls the customer's outcome. Never 410: expiry is reported in `status`.
+        rec = find_session(store, session_id, nonce)
+        if rec.finished_at is not None and rec.decision:
+            return SessionStatus(status="finished", humanness=rec.decision["humanness"],
+                                 decision=rec.decision["decision"])
+        return SessionStatus(status="expired" if is_expired(rec, cfg) else "open")
+
     @app.post("/sessions/{session_id}/results", response_model=OkResponse, tags=["sessions"])
     def post_results(session_id: str, body: ResultsRequest, store: Store = Depends(get_store),
                      cfg: Settings = Depends(get_cfg)) -> OkResponse:
@@ -136,6 +147,11 @@ def create_app(cfg: Settings | None = None, store: Store | None = None) -> FastA
     @app.get("/leaderboard", response_model=list[LeaderboardEntry], tags=["stage"])
     def leaderboard(limit: int = Query(20, ge=1, le=100), store: Store = Depends(get_store)) -> list[dict[str, Any]]:
         return store.leaderboard(limit)
+
+    @app.get("/stage", response_model=StageResponse, tags=["stage"])
+    def stage(limit: int = Query(200, ge=1, le=1000), store: Store = Depends(get_store)) -> dict[str, Any]:
+        # Finished sessions with an actor (only stored in calibration mode), newest first.
+        return {"sessions": store.stage(limit)}
 
     return app
 

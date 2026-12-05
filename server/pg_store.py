@@ -133,6 +133,15 @@ class PgStore:
         with self.pool.connection() as conn:
             return list(conn.execute("SELECT nickname, humanness, actor FROM leaderboard LIMIT %s", (limit,)))
 
+    def stage(self, limit: int) -> list[dict[str, Any]]:
+        """Finished sessions with an actor, newest first (contracts §1, GET /stage)."""
+        with self.pool.connection() as conn:
+            return list(conn.execute(
+                """SELECT s.nickname, s.actor, d.humanness, d.decision, d.families
+                   FROM sessions s JOIN decisions d ON d.session_id = s.id
+                   WHERE s.actor IS NOT NULL AND s.finished_at IS NOT NULL
+                   ORDER BY s.finished_at DESC, s.id LIMIT %s""", (limit,)))
+
     # --- devices ------------------------------------------------------------
 
     def add_device(self, dev: DeviceRecord) -> None:

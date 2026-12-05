@@ -129,3 +129,43 @@ def test_calibrate_cli_on_postgres(pg_client, pg_url, tmp_path, capsys):
     out = tmp_path / "s.csv"
     assert calibrate.main(["export", str(out), "--db", pg_url, "--limit", "2"]) == 0
     assert len(out.read_text(encoding="utf-8").splitlines()) == 3
+
+
+def test_status_and_stage_on_postgres(pg_client, pg_url):
+    import psycopg
+    a = new_session(pg_client, actor="human", nickname="pg-stage-a")
+    assert pg_client.get(f"/sessions/{a['session_id']}", params={"nonce": a["nonce"]}).json() == {"status": "open"}
+    out_a = play(pg_client, a, HUMAN, HUMAN_PASSIVE)
+    play(pg_client, new_session(pg_client, nickname="pg-stage-unlabelled"), HUMAN, HUMAN_PASSIVE)
+    out_b = play(pg_client, new_session(pg_client, actor="replay", nickname="pg-stage-b"), BOT, BOT_PASSIVE)
+    open_one = new_session(pg_client, actor="human", nickname="pg-stage-open")
+
+    with psycopg.connect(pg_url, autocommit=True) as conn:   # age two sessions past the 15 minutes
+        conn.execute("UPDATE sessions SET created_at = created_at - interval '1 hour' WHERE id = ANY(%s::uuid[])",
+                     ([a["session_id"], open_one["session_id"]],))
+    st = lambda s: pg_client.get(f"/sessions/{s['session_id']}", params={"nonce": s["nonce"]}).json()
+    assert st(a) == {"status": "finished", "humanness": out_a["humanness"], "decision": out_a["decision"]}
+    assert st(open_one) == {"status": "expired"}
+
+    sessions = pg_client.get("/stage").json()["sessions"]
+    names = [e["nickname"] for e in sessions]
+    assert "pg-stage-unlabelled" not in names and "pg-stage-open" not in names
+    assert names.index("pg-stage-b") < names.index("pg-stage-a")          # newest first
+    b = sessions[names.index("pg-stage-b")]
+    assert b == {"nickname": "pg-stage-b", "actor": "replay", "humanness": out_b["humanness"],
+                 "decision": out_b["decision"], "families": out_b["families"]}
+    assert [e["nickname"] for e in pg_client.get("/stage", params={"limit": 1}).json()["sessions"]] == ["pg-stage-b"]
+
+
+def test_status_and_stage_show_the_latest_finish_on_postgres(pg_client, pg_url):
+    import psycopg
+    s = new_session(pg_client, risk="high", actor="human", nickname="pg-step-up")
+    assert play(pg_client, s, HUMAN, HUMAN_PASSIVE)["decision"] == "step_up"
+    with psycopg.connect(pg_url, autocommit=True) as conn:   # what /passkeys/auth/verify records
+        conn.execute("UPDATE sessions SET passkey_signed_in = true WHERE id = %s", (s["session_id"],))
+    second = pg_client.post(f"/sessions/{s['session_id']}/finish", json={"nonce": s["nonce"]}).json()
+    assert second["decision"] == "pass"
+    assert pg_client.get(f"/sessions/{s['session_id']}", params={"nonce": s["nonce"]}).json() == {
+        "status": "finished", "humanness": second["humanness"], "decision": "pass"}
+    [entry] = [e for e in pg_client.get("/stage").json()["sessions"] if e["nickname"] == "pg-step-up"]
+    assert (entry["decision"], entry["humanness"]) == ("pass", second["humanness"])

@@ -47,7 +47,7 @@ pytest                            # all tests; the Postgres ones use an embedded
 
 | File | What |
 | --- | --- |
-| `main.py` | App and session routes (`/health`, `/sessions…`, `/leaderboard`) |
+| `main.py` | App and session routes (`/health`, `/sessions…`, `/leaderboard`, `/stage`) |
 | `models.py` | Pydantic models of the contract |
 | `plans.py` | Random test plans: pursuit seed, colour schedule (photosafe), hand commands, mirror angle |
 | `traps.py` | Trap draw from `contracts/traps.json` (fallback pool until Tudor adds it), canaries, trip detection |
@@ -100,6 +100,8 @@ Read-only: `calibrate.py` never writes to the database. CSV files are git-ignore
 - Send `device: "phone" | "laptop"` in `POST /sessions` so the plan only holds tests that device can run; optional `nickname` (1–24 chars) for the leaderboard.
 - The session response has no pursuit `seed` and no `canary` field. Frame streamer: `from sessions import pursuit_seed` → `pursuit_seed(store.get_session(session_id))`.
 - Error codes: `403` bad nonce · `404` unknown session · `409` duplicate result or session already finished · `410` expired (15 min) · `422` malformed body.
+- `GET /sessions/{id}?nonce=` (bank laptop polling): `{ status: "open" | "expired" | "finished" }`, plus `humanness` and `decision` once finished (the latest `/finish`). It never answers `410`.
+- `GET /stage?limit=200` (1–1000): `{ sessions: [...] }`, the finished sessions that have an `actor`, newest first. Empty unless the server runs with `CALIBRATION_MODE=true` (the deploy does).
 - `finish` is idempotent: a retry returns the same decision. It re-scores on every call, so after a passkey step-up call `finish` again to get the new decision.
 - A test only counts as done when **all** its contract features are present and well-typed; `{}` or partial features count as skipped (fallback floor). NaN/Infinity anywhere → `422`.
 - High-risk `pass` needs a **sign-in** (`/passkeys/auth/*`) with a passkey registered in an earlier session. Registering a new one enrols the device but doesn't confirm a high-risk action.

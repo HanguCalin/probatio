@@ -184,5 +184,24 @@ class LeaderboardEntry(BaseModel):
     actor: Actor | None = None
 
 
+class SessionStatus(BaseModel):
+    """GET /sessions/{id}: humanness and decision only once finished (the latest /finish)."""
+    status: Literal["open", "expired", "finished"]
+    humanness: float | None = None
+    decision: Decision | None = None
+
+
+class StageSession(BaseModel):
+    nickname: str
+    actor: Actor
+    humanness: float
+    decision: Decision
+    families: dict[Family, float]
+
+
+class StageResponse(BaseModel):
+    sessions: list[StageSession]
+
+
 class Health(BaseModel):
     ok: bool = True
