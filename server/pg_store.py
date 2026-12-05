@@ -6,7 +6,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
-from store import DeviceRecord, SessionRecord
+from store import DeviceRecord, SessionRecord, merge_passive, merge_trap_fields
 
 
 class PgStore:
@@ -46,7 +46,8 @@ class PgStore:
             nickname=row["nickname"], plan=row["plan"], traps=row["traps"], actor=row["actor"],
             claimed_credential_id=row["claimed_credential_id"], credential_id=row["credential_id"],
             returning_device=row["returning_device"], requires_passkey=row["requires_passkey"],
-            passkey_verified=row["passkey_verified"], results=results, passive=row["passive"],
+            passkey_verified=row["passkey_verified"], passkey_signed_in=row["passkey_signed_in"],
+            results=results, passive=row["passive"],
             trap_fields=row["trap_fields"],
             passkey_challenge=bytes(row["passkey_challenge"]) if row["passkey_challenge"] else None,
             passkey_challenge_kind=row["passkey_challenge_kind"], created_at=row["created_at"],
@@ -56,46 +57,48 @@ class PgStore:
     def add_result(self, session_id: str, test: str, features: dict[str, Any], client_duration_ms: float) -> bool:
         with self.pool.connection() as conn:
             row = conn.execute(
-                """INSERT INTO results (session_id, test, features, client_duration_ms) VALUES (%s, %s, %s, %s)
+                """INSERT INTO results (session_id, test, features, client_duration_ms)
+                   SELECT %s, %s, %s, %s WHERE EXISTS
+                       (SELECT 1 FROM sessions WHERE id = %s AND finished_at IS NULL)
                    ON CONFLICT (session_id, test) DO NOTHING RETURNING test""",
-                (session_id, test, Jsonb(features), client_duration_ms),
+                (session_id, test, Jsonb(features), client_duration_ms, session_id),
             ).fetchone()
         return row is not None
 
     def set_signals(self, session_id: str, passive: dict[str, Any], trap_fields: dict[str, Any]) -> None:
         with self.pool.connection() as conn, conn.transaction():
-            row = conn.execute("SELECT trap_fields FROM sessions WHERE id = %s FOR UPDATE", (session_id,)).fetchone()
-            old = row["trap_fields"] if row else {}
-            merged = {**trap_fields, **{k: v for k, v in old.items() if v}}
+            row = conn.execute("SELECT passive, trap_fields FROM sessions WHERE id = %s FOR UPDATE",
+                               (session_id,)).fetchone()
+            old_passive = (row["passive"] if row else None) or {}
+            old_traps = (row["trap_fields"] if row else None) or {}
             conn.execute("UPDATE sessions SET passive = %s, trap_fields = %s WHERE id = %s",
-                         (Jsonb(passive), Jsonb(merged), session_id))
+                         (Jsonb(merge_passive(old_passive, passive)), Jsonb(merge_trap_fields(old_traps, trap_fields)),
+                          session_id))
 
-    def finish(self, session_id: str, decision: dict[str, Any]) -> bool:
+    def finish(self, session_id: str, decision: dict[str, Any]) -> None:
         with self.pool.connection() as conn, conn.transaction():
-            row = conn.execute(
-                "UPDATE sessions SET finished_at = now() WHERE id = %s AND finished_at IS NULL RETURNING id",
-                (session_id,),
-            ).fetchone()
-            if row is None:
-                return False
+            conn.execute("UPDATE sessions SET finished_at = now() WHERE id = %s AND finished_at IS NULL", (session_id,))
             conn.execute(
-                "INSERT INTO decisions (session_id, humanness, decision, families, reasons) VALUES (%s, %s, %s, %s, %s)",
+                """INSERT INTO decisions (session_id, humanness, decision, families, reasons)
+                   VALUES (%s, %s, %s, %s, %s)
+                   ON CONFLICT (session_id) DO UPDATE SET humanness = EXCLUDED.humanness,
+                       decision = EXCLUDED.decision, families = EXCLUDED.families, reasons = EXCLUDED.reasons""",
                 (session_id, decision["humanness"], decision["decision"],
                  Jsonb(decision["families"]), Jsonb(decision["reasons"])),
             )
-        return True
 
     def set_challenge(self, session_id: str, challenge: bytes | None, kind: str | None) -> None:
         with self.pool.connection() as conn:
             conn.execute("UPDATE sessions SET passkey_challenge = %s, passkey_challenge_kind = %s WHERE id = %s",
                          (challenge, kind, session_id))
 
-    def mark_passkey(self, session_id: str, credential_id: str) -> None:
+    def mark_passkey(self, session_id: str, credential_id: str, signed_in: bool) -> None:
         with self.pool.connection() as conn, conn.transaction():
             conn.execute(
                 """UPDATE sessions SET credential_id = %s, passkey_verified = true,
+                       passkey_signed_in = passkey_signed_in OR %s,
                        passkey_challenge = NULL, passkey_challenge_kind = NULL WHERE id = %s""",
-                (credential_id, session_id),
+                (credential_id, signed_in, session_id),
             )
             conn.execute("UPDATE devices SET last_seen_at = now() WHERE credential_id = %s", (credential_id,))
 
@@ -108,9 +111,9 @@ class PgStore:
     def add_device(self, dev: DeviceRecord) -> None:
         with self.pool.connection() as conn:
             conn.execute(
-                """INSERT INTO devices (credential_id, public_key, sign_count, user_handle, last_seen_at)
-                   VALUES (%s, %s, %s, %s, now())""",
-                (dev.credential_id, dev.public_key, dev.sign_count, dev.user_handle),
+                """INSERT INTO devices (credential_id, public_key, sign_count, user_handle, created_at, last_seen_at)
+                   VALUES (%s, %s, %s, %s, %s, now())""",
+                (dev.credential_id, dev.public_key, dev.sign_count, dev.user_handle, dev.created_at),
             )
 
     def get_device(self, credential_id: str) -> DeviceRecord | None:

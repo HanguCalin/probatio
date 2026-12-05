@@ -6,6 +6,7 @@ AI, bots, agents or tests.
 """
 
 import json
+import logging
 import random
 import secrets
 from functools import lru_cache
@@ -15,6 +16,8 @@ from typing import Any
 from pydantic import BaseModel, ValidationError
 
 from models import Trap
+
+log = logging.getLogger("probatio")
 
 POOL_PATH = Path(__file__).resolve().parent.parent / "contracts" / "traps.json"
 
@@ -56,8 +59,11 @@ def load_pool() -> tuple[PoolEntry, ...]:
         pool = tuple(PoolEntry.model_validate(e) for e in entries)
         if pool:
             return pool
-    except (OSError, ValueError, KeyError, TypeError, ValidationError):
-        pass
+        log.warning("%s is empty: using the built-in fallback trap pool", POOL_PATH)
+    except FileNotFoundError:
+        pass  # expected until Tudor adds the pool
+    except (OSError, ValueError, KeyError, TypeError, ValidationError) as e:
+        log.warning("%s is invalid (%s): using the built-in fallback trap pool", POOL_PATH, e)
     return tuple(FALLBACK_POOL)
 
 
@@ -91,7 +97,7 @@ def draw_traps(rng: random.Random, pool: tuple[PoolEntry, ...] | None = None) ->
             used.add(canary)
         text = entry.text.replace("{canary}", canary) if canary else entry.text
         if entry.type == "ghost_field":
-            traps.append(Trap(id=entry.id, type=entry.type, label=text, placement=["hidden_dom"]))
+            traps.append(Trap(id=entry.id, type=entry.type, label=text, canary=canary, placement=["hidden_dom"]))
         else:
             traps.append(Trap(id=entry.id, type=entry.type, text=text, canary=canary,
                               placement=["faint_pixels", "hidden_dom"]))
@@ -124,12 +130,17 @@ def find_canaries(traps: list[Trap], *payloads: Any) -> list[Trap]:
     return [t for t in traps if t.id in hits]
 
 
-def _truthy(value: Any) -> bool:
+def is_set(value: Any) -> bool:
+    """One meaning of "this flag / trap is on", shared by storage merging and scoring."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
     if isinstance(value, str):
-        return value.strip() != ""
+        return value.strip().lower() not in ("", "false", "0")
     return bool(value)
 
 
 def tripped_traps(traps: list[Trap], trap_fields: dict[str, Any]) -> list[Trap]:
     """Traps the client reported as used: a filled ghost field, a clicked decoy, a followed rule."""
-    return [t for t in traps if t.type in TRIP_WEIGHTS and _truthy(trap_fields.get(t.id))]
+    return [t for t in traps if t.type in TRIP_WEIGHTS and is_set(trap_fields.get(t.id))]

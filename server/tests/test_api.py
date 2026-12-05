@@ -136,7 +136,7 @@ def test_returning_device_gets_short_plan_but_needs_passkey(client, store):
     store.add_device(DeviceRecord(credential_id="cred-1", public_key=b"k", sign_count=0, user_handle="u"))
     # A past passing session proven by that credential.
     old = new_session(client)
-    store.mark_passkey(old["session_id"], "cred-1")
+    store.mark_passkey(old["session_id"], "cred-1", signed_in=True)
     play(client, old, HUMAN, HUMAN_PASSIVE)
 
     s = new_session(client, credential_id="cred-1")
@@ -146,3 +146,60 @@ def test_returning_device_gets_short_plan_but_needs_passkey(client, store):
 
     unknown = new_session(client, credential_id="nobody")
     assert len(unknown["plan"]) == 4
+
+
+def test_empty_features_route_to_fallback(client):
+    s = new_session(client)
+    out = play(client, s, {"pursuit": HUMAN["pursuit"], "light_move": {}, "hand_over_face": {},
+                           "mirror_hand": {}}, HUMAN_PASSIVE)
+    assert out["decision"] == "step_up"
+
+
+def test_nan_and_infinity_rejected(client):
+    # Raw JSON: browsers can't send NaN, but a hand-made client can, and Postgres jsonb would choke on it.
+    s = new_session(client)
+    url, n = f"/sessions/{s['session_id']}", s["nonce"]
+    post = lambda path, raw: client.post(f"{url}/{path}", content=raw, headers={"Content-Type": "application/json"})
+    assert post("results", '{"nonce": "%s", "test": "mirror_hand", "client_duration_ms": 1, '
+                           '"features": {"learning_rate": 0.3, "aftereffect": NaN}}' % n).status_code == 422
+    assert post("results", '{"nonce": "%s", "test": "pursuit", "client_duration_ms": Infinity, '
+                           '"features": {"lag_ms": 180}}' % n).status_code == 422
+    assert post("signals", '{"nonce": "%s", "passive": {"x": [1.0, -Infinity]}}' % n).status_code == 422
+    assert post("signals", '{"nonce": "%s", "passive": {"x": [1.0, 2.0]}}' % n).status_code == 200
+
+
+def test_signals_merge_and_flags_stick(client, store):
+    s = new_session(client)
+    url, nonce = f"/sessions/{s['session_id']}/signals", s["nonce"]
+    client.post(url, json={"nonce": nonce, "passive": {"webdriver": True, "mouse_event_rate": 5}})
+    client.post(url, json={"nonce": nonce, "passive": {"webdriver": False, "teleport_ratio": 0.0}})
+    passive = store.get_session(s["session_id"]).passive
+    assert passive == {"webdriver": True, "mouse_event_rate": 5, "teleport_ratio": 0.0}
+
+
+def test_cors_preflight_from_client(client):
+    r = client.options("/sessions", headers={"Origin": "http://localhost:3000",
+                                             "Access-Control-Request-Method": "POST"})
+    assert r.status_code == 200
+    assert r.headers["access-control-allow-origin"] == "http://localhost:3000"
+    other = client.options("/sessions", headers={"Origin": "https://evil.example",
+                                                 "Access-Control-Request-Method": "POST"})
+    assert "access-control-allow-origin" not in other.headers
+
+
+def test_trap_and_flag_merging_edge_cases(client, store):
+    s = new_session(client)
+    url, nonce, sid = f"/sessions/{s['session_id']}/signals", s["nonce"], s["session_id"]
+    client.post(url, json={"nonce": nonce, "passive": {"webdriver": "false", "mouse_event_rate": 60},
+                           "trap_fields": {"decoy_skip": 1, "ghost_field": "abc"}})
+    client.post(url, json={"nonce": nonce, "passive": {"webdriver": True, "mouse_event_rate": 3},
+                           "trap_fields": {"decoy_skip": 0, "ghost_field": ""}})
+    rec = store.get_session(sid)
+    assert rec.passive == {"webdriver": True, "mouse_event_rate": 3}      # real true wins; numbers update
+    assert rec.trap_fields == {"decoy_skip": 1, "ghost_field": "abc"}     # tripped traps never erased
+
+
+def test_no_results_after_finish_even_in_a_race(client, store):
+    s = new_session(client)
+    store.finish(s["session_id"], {"humanness": 0.5, "decision": "step_up", "families": {}, "reasons": []})
+    assert store.add_result(s["session_id"], "pursuit", HUMAN["pursuit"], 1) is False

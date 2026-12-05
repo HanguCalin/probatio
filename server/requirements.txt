@@ -3,5 +3,5 @@ uvicorn[standard]==0.55.0
 pydantic==2.14.4
 pydantic-settings==2.16.4
 psycopg[binary]==3.3.9
-psycopg-pool
+psycopg-pool==3.3.3
 webauthn==3.0.1

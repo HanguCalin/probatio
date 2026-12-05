@@ -38,7 +38,7 @@ uvicorn main:app --reload         # http://localhost:8000/docs
 ## Test
 
 ```sh
-pytest                            # 49 tests; the Postgres ones use an embedded server (pgserver), no Neon needed
+pytest                            # all tests; the Postgres ones use an embedded server (pgserver), no Neon needed
 ```
 
 ## Files
@@ -59,6 +59,8 @@ pytest                            # 49 tests; the Postgres ones use an embedded 
 ## Notes for the client (Calin)
 
 - Error codes: `403` bad nonce · `404` unknown session · `409` duplicate result or session already finished · `410` expired (15 min) · `422` malformed body.
-- `finish` is idempotent: a retry returns the same decision.
+- `finish` is idempotent: a retry returns the same decision. It re-scores on every call, so after a passkey step-up call `finish` again to get the new decision.
+- A test only counts as done when **all** its contract features are present and well-typed; `{}` or partial features count as skipped (fallback floor). NaN/Infinity anywhere → `422`.
+- High-risk `pass` needs a **sign-in** (`/passkeys/auth/*`) with a passkey registered in an earlier session. Registering a new one enrols the device but doesn't confirm a high-risk action.
 - Passkey bodies: `{ session_id, nonce }` for `…/options` (returns the standard WebAuthn options JSON), `{ session_id, nonce, credential }` for `…/verify` (the browser's credential JSON, e.g. from `@simplewebauthn/browser`). Verify returns `{ ok, credential_id }`; keep `credential_id` and send it in the next `POST /sessions` to get the returning-device plan.
-- `trap_fields`: an object keyed by trap id (ghost field value, decoy clicked → `true`, format rule followed → `true`) plus any typed field values, e.g. `{ "ref-input": "…" }`. The server scans everything submitted for the canaries, so never echo trap text back in payloads.
+- `trap_fields`: under a **trap id**, send a value only if that trap was tripped (ghost field's value, decoy clicked → `true`, hidden format rule followed → `true`); never the normal typed amount. Under a **field testid** (e.g. `"ref-input"`), send what was typed: it's only scanned for canaries. Never echo trap text back in payloads. Repeated `/signals` posts merge; a `true` flag is never erased.

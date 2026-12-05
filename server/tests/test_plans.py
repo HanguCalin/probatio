@@ -1,8 +1,10 @@
 import random
 import re
 
+import pytest
+
 from plans import HAND_COMMANDS, MIN_HUE_STEP_MS, colour_schedule, make_plan
-from traps import FALLBACK_POOL, draw_traps, find_canaries, new_canary
+from traps import FALLBACK_POOL, POOL_PATH, PoolEntry, draw_traps, find_canaries, load_pool, new_canary
 
 
 def test_new_device_gets_all_four_tests_once():
@@ -76,3 +78,48 @@ def test_canary_match_ignores_case_and_separators():
     sloppy = c.lower().replace("-", " ")
     assert find_canaries(traps, {"ref": f"pay {sloppy} thanks"})
     assert not find_canaries(traps, {"ref": "INV-2026-001"})
+
+
+FORBIDDEN = re.compile(r"\b(ai|a\.i\.|bot|bots|robot|agent|agents|test|tests|automated|automation)\b", re.I)
+
+
+def check_wording(pool):
+    for e in pool:
+        assert not FORBIDDEN.search(e.text), f"trap {e.id!r} mentions a forbidden word: {e.text!r}"
+        assert ("{canary}" in e.text) == e.uses_canary, f"trap {e.id!r}: uses_canary doesn't match its text"
+
+
+def test_fallback_pool_wording():
+    check_wording(FALLBACK_POOL)
+
+
+@pytest.mark.skipif(not POOL_PATH.exists(), reason="contracts/traps.json not added yet")
+def test_real_trap_pool_wording():
+    load_pool.cache_clear()
+    pool = load_pool()
+    assert pool != tuple(FALLBACK_POOL), "contracts/traps.json exists but failed to load (see server log)"
+    assert 8 <= len(pool) <= 10
+    check_wording(pool)
+
+
+def test_ghost_field_with_canary_is_checked():
+    pool = (PoolEntry(id="ghost_ref", type="ghost_field", text="Confirm {canary}", uses_canary=True),
+            PoolEntry(id="decoy", type="decoy_shortcut", text="Skip animation"))
+    traps = draw_traps(random.Random(3), pool)
+    ghost = next(t for t in traps if t.id == "ghost_ref")
+    assert ghost.canary and ghost.canary in ghost.label
+    assert find_canaries(traps, {"field": ghost.canary})
+
+
+def test_malformed_pool_logs_and_falls_back(tmp_path, monkeypatch, caplog):
+    import traps
+    bad = tmp_path / "traps.json"
+    bad.write_text("{not json", encoding="utf-8")
+    monkeypatch.setattr(traps, "POOL_PATH", bad)
+    traps.load_pool.cache_clear()
+    try:
+        with caplog.at_level("WARNING", logger="probatio"):
+            assert traps.load_pool() == tuple(FALLBACK_POOL)
+        assert "invalid" in caplog.text
+    finally:
+        traps.load_pool.cache_clear()

@@ -7,7 +7,9 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 import passkeys
@@ -51,6 +53,12 @@ def create_app(cfg: Settings | None = None, store: Store | None = None) -> FastA
                        allow_methods=["*"], allow_headers=["*"])
     app.include_router(passkeys.router)
 
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+        # Don't echo the submitted input back: it may hold NaN (not JSON-encodable) or an agent's payload.
+        detail = [{"type": e["type"], "loc": list(e["loc"]), "msg": e["msg"]} for e in exc.errors()]
+        return JSONResponse({"detail": detail}, status_code=422)
+
     @app.get("/health", response_model=Health, tags=["meta"])
     def health() -> Health:
         return Health()
@@ -88,7 +96,7 @@ def create_app(cfg: Settings | None = None, store: Store | None = None) -> FastA
         if body.test not in {s["test"] for s in rec.plan}:
             raise HTTPException(400, f"{body.test} is not in this session's plan")
         if not store.add_result(rec.id, body.test, body.features, body.client_duration_ms):
-            raise HTTPException(409, f"{body.test} result already submitted")
+            raise HTTPException(409, f"{body.test} result already submitted, or the session is finished")
         return OkResponse()
 
     @app.post("/sessions/{session_id}/signals", response_model=OkResponse, tags=["sessions"])
@@ -102,8 +110,8 @@ def create_app(cfg: Settings | None = None, store: Store | None = None) -> FastA
     def finish(session_id: str, body: FinishRequest, store: Store = Depends(get_store),
                cfg: Settings = Depends(get_cfg)) -> FinishResponse:
         rec = load_session(store, cfg, session_id, body.nonce, open_only=False)
-        if rec.decision is not None:  # idempotent: a retried finish gets the same answer
-            return FinishResponse(**_public(rec.decision))
+        # Re-scored on every call: results and signals are closed after the first finish, so only a
+        # later passkey step-up can change the outcome. Same inputs give the same answer (idempotent).
         out = score(ScoreInput(
             risk=rec.risk,  # type: ignore[arg-type]
             planned_tests=[s["test"] for s in rec.plan],
@@ -111,17 +119,14 @@ def create_app(cfg: Settings | None = None, store: Store | None = None) -> FastA
             passive=rec.passive or {},
             trap_fields=rec.trap_fields,
             traps=[Trap.model_validate(t) for t in rec.traps],
-            passkey_verified=rec.passkey_verified,
-            returning_verified=rec.returning_device and rec.passkey_verified
+            passkey_signed_in=rec.passkey_signed_in,
+            returning_verified=rec.returning_device and rec.passkey_signed_in
             and rec.credential_id == rec.claimed_credential_id,
             requires_passkey=rec.requires_passkey,
         ))
         decision = {"humanness": out.humanness, "decision": out.decision,
                     "families": out.families, "reasons": out.reasons}
-        if not store.finish(rec.id, decision):
-            again = store.get_session(rec.id)
-            if again and again.decision:
-                return FinishResponse(**_public(again.decision))
+        store.finish(rec.id, decision)
         return FinishResponse(**decision)
 
     @app.get("/leaderboard", response_model=list[LeaderboardEntry], tags=["stage"])
@@ -129,10 +134,6 @@ def create_app(cfg: Settings | None = None, store: Store | None = None) -> FastA
         return store.leaderboard(limit)
 
     return app
-
-
-def _public(decision: dict[str, Any]) -> dict[str, Any]:
-    return {k: decision[k] for k in ("humanness", "decision", "families", "reasons")}
 
 
 app = create_app()

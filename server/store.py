@@ -4,7 +4,9 @@ PgStore (pg_store.py) has the same methods and is used when it is."""
 import threading
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
+
+from traps import is_set
 
 
 def utcnow() -> datetime:
@@ -25,7 +27,8 @@ class SessionRecord:
     credential_id: str | None = None              # proven by a passkey ceremony in this session
     returning_device: bool = False
     requires_passkey: bool = False
-    passkey_verified: bool = False
+    passkey_verified: bool = False                # any ceremony succeeded; informational only (decisions use the next field)
+    passkey_signed_in: bool = False               # signed in with a passkey registered before this session
     results: dict[str, dict[str, Any]] = field(default_factory=dict)   # test -> features
     passive: dict[str, Any] | None = None
     trap_fields: dict[str, Any] = field(default_factory=dict)
@@ -50,9 +53,9 @@ class Store(Protocol):
     def get_session(self, session_id: str) -> SessionRecord | None: ...
     def add_result(self, session_id: str, test: str, features: dict[str, Any], client_duration_ms: float) -> bool: ...
     def set_signals(self, session_id: str, passive: dict[str, Any], trap_fields: dict[str, Any]) -> None: ...
-    def finish(self, session_id: str, decision: dict[str, Any]) -> bool: ...
+    def finish(self, session_id: str, decision: dict[str, Any]) -> None: ...
     def set_challenge(self, session_id: str, challenge: bytes | None, kind: str | None) -> None: ...
-    def mark_passkey(self, session_id: str, credential_id: str) -> None: ...
+    def mark_passkey(self, session_id: str, credential_id: str, signed_in: bool) -> None: ...
     def leaderboard(self, limit: int) -> list[dict[str, Any]]: ...
     def add_device(self, dev: DeviceRecord) -> None: ...
     def get_device(self, credential_id: str) -> DeviceRecord | None: ...
@@ -80,7 +83,7 @@ class MemoryStore:
     def add_result(self, session_id: str, test: str, features: dict[str, Any], client_duration_ms: float) -> bool:
         with self._lock:
             rec = self._sessions[session_id]
-            if test in rec.results:
+            if test in rec.results or rec.finished_at is not None:
                 return False
             rec.results[test] = features
             return True
@@ -88,28 +91,27 @@ class MemoryStore:
     def set_signals(self, session_id: str, passive: dict[str, Any], trap_fields: dict[str, Any]) -> None:
         with self._lock:
             rec = self._sessions[session_id]
-            rec.passive = passive
-            # Merge, so a later post can't erase an earlier tripped trap.
-            rec.trap_fields = {**trap_fields, **{k: v for k, v in rec.trap_fields.items() if v}}
+            rec.passive = merge_passive(rec.passive or {}, passive)
+            rec.trap_fields = merge_trap_fields(rec.trap_fields, trap_fields)
 
-    def finish(self, session_id: str, decision: dict[str, Any]) -> bool:
+    def finish(self, session_id: str, decision: dict[str, Any]) -> None:
+        """Close the session (first call) and store the latest decision (re-scored after a passkey step-up)."""
         with self._lock:
             rec = self._sessions[session_id]
-            if rec.finished_at is not None:
-                return False
-            rec.finished_at = utcnow()
+            if rec.finished_at is None:
+                rec.finished_at = utcnow()
             rec.decision = decision
-            return True
 
     def set_challenge(self, session_id: str, challenge: bytes | None, kind: str | None) -> None:
         with self._lock:
             rec = self._sessions[session_id]
             rec.passkey_challenge, rec.passkey_challenge_kind = challenge, kind
 
-    def mark_passkey(self, session_id: str, credential_id: str) -> None:
+    def mark_passkey(self, session_id: str, credential_id: str, signed_in: bool) -> None:
         with self._lock:
             rec = self._sessions[session_id]
             rec.credential_id, rec.passkey_verified = credential_id, True
+            rec.passkey_signed_in = rec.passkey_signed_in or signed_in
             rec.passkey_challenge = rec.passkey_challenge_kind = None
 
     def leaderboard(self, limit: int) -> list[dict[str, Any]]:
@@ -136,6 +138,22 @@ class MemoryStore:
             done = [s for s in self._sessions.values() if s.credential_id == credential_id and s.decision]
         done.sort(key=lambda s: s.finished_at, reverse=True)  # type: ignore[arg-type, return-value]
         return [s.decision["decision"] for s in done[:limit]]  # type: ignore[index]
+
+
+def _merge(old: dict[str, Any], new: dict[str, Any], sticky: Callable[[Any], bool]) -> dict[str, Any]:
+    merged = {**old, **new}
+    merged.update({k: v for k, v in old.items() if sticky(v)})
+    return merged
+
+
+def merge_passive(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
+    """Later /signals posts add and update measurements, but a flag that was `true` (e.g. webdriver) stays true."""
+    return _merge(old, new, lambda v: v is True)
+
+
+def merge_trap_fields(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
+    """A tripped trap or anything typed (same meaning of "set" as scoring) is never erased by a later post."""
+    return _merge(old, new, is_set)
 
 
 def good_history(decisions: list[str]) -> bool:

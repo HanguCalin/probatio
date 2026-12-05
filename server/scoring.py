@@ -2,7 +2,9 @@
 
     signal score  = one live test (its feature rules summed), or one passive feature, clipped to [-2, +2]
     family score  = strongest positive signal + strongest negative signal, clipped to [-2, +2]
-                    (no stacking: correlated signals never add up within a family)
+                    (no stacking: correlated signals never add up within a family). NOTE: the plan says
+                    plain `max`; env and trap hold only negative evidence, where `max` would keep the
+                    mildest penalty. Pending team sign-off (see PR #4).
     client_total  = sum of family scores, capped at +3   (all client data is attacker-controllable)
     prior         = +1 if a returning passkey device verified in this session
     humanness     = sigmoid(prior + client_total)
@@ -55,6 +57,14 @@ class Rule:
     unit: str = ""
     good_text: str = "human range"
     bad_text: str = "outside human range"
+
+    def valid(self, features: dict[str, Any]) -> bool:
+        raw = features.get(self.feature)
+        if raw is None:
+            return False
+        if self.kind in ("bad_if_true", "good_if_true"):
+            return _as_bool(raw) is not None
+        return _as_float(raw) is not None
 
     def evaluate(self, features: dict[str, Any]) -> tuple[float, str] | None:
         if self.feature not in features or features[self.feature] is None:
@@ -152,8 +162,8 @@ class ScoreInput:
     passive: dict[str, Any]
     trap_fields: dict[str, Any]
     traps: list[Trap]
-    passkey_verified: bool = False
-    returning_verified: bool = False           # returning device AND its own passkey verified now
+    passkey_signed_in: bool = False            # signed in with a passkey that existed BEFORE this session
+    returning_verified: bool = False           # returning device AND its own passkey signed in now
     requires_passkey: bool = False             # a shortened plan was granted on a claimed credential
 
 
@@ -168,20 +178,14 @@ class ScoreOutput:
 
 def _as_float(v: Any) -> float | None:
     if isinstance(v, bool):
-        return float(v)
+        return None  # a boolean is not a measurement
     if isinstance(v, (int, float)) and math.isfinite(v):
         return float(v)
     return None
 
 
 def _as_bool(v: Any) -> bool | None:
-    if isinstance(v, bool):
-        return v
-    if isinstance(v, (int, float)):
-        return v != 0
-    if isinstance(v, str) and v.lower() in ("true", "false"):
-        return v.lower() == "true"
-    return None
+    return v if isinstance(v, bool) else None  # contract flags are JSON booleans
 
 
 def clip(x: float, lo: float = -CLIP, hi: float = CLIP) -> float:
@@ -190,6 +194,12 @@ def clip(x: float, lo: float = -CLIP, hi: float = CLIP) -> float:
 
 def sigmoid(x: float) -> float:
     return 1.0 / (1.0 + math.exp(-x))
+
+
+def is_complete(test: TestName, features: dict[str, Any]) -> bool:
+    """A test counts as done only if every contract feature for it is present and well-typed.
+    Empty or partial features are treated as a skipped test (no "missing = zero" downgrade)."""
+    return all(r.valid(features) for r in RULES[test])
 
 
 def signal_for_test(test: TestName, features: dict[str, Any]) -> Signal:
@@ -230,9 +240,9 @@ def family_scores(signals: list[Signal]) -> dict[Family, float]:
 
 def score(inp: ScoreInput) -> ScoreOutput:
     signals: list[Signal] = []
-    for test in inp.planned_tests:
-        if test in inp.results:
-            signals.append(signal_for_test(test, inp.results[test]))
+    done = [t for t in inp.planned_tests if t in inp.results and is_complete(t, inp.results[t])]
+    for test in done:
+        signals.append(signal_for_test(test, inp.results[test]))
     signals += passive_signals(inp.passive)
     signals += trap_signals(inp.traps, inp.results, inp.passive, inp.trap_fields, trap_fields=inp.trap_fields)
 
@@ -247,16 +257,19 @@ def score(inp: ScoreInput) -> ScoreOutput:
     if prior:
         reasons.append("Returning passkey device with a good history")
 
-    missing = [t for t in inp.planned_tests if t not in inp.results]
+    missing = [t for t in inp.planned_tests if t not in done]
     trap_hit = fams["trap"] < 0
     decision: Decision
-    if humanness < ESCALATE_BELOW:
-        decision = "escalate"
-        reasons.append("Strong non-human evidence: escalated for review")
-    elif missing:
+    if missing:  # declined/skipped tests always route to the fallback floor (AGENTS.md §8)
         decision = "step_up"
         names = ", ".join(TEST_LABEL[t] for t in missing)
-        reasons.append(f"Tests not completed ({names}): fallback floor, passkey and a lower limit")
+        if inp.passkey_signed_in:
+            reasons.append(f"Tests not completed ({names}): passkey confirmed, lower limit applies")
+        else:
+            reasons.append(f"Tests not completed ({names}): fallback floor, passkey and a lower limit")
+    elif humanness < ESCALATE_BELOW:
+        decision = "escalate"
+        reasons.append("Strong non-human evidence: escalated for review")
     elif inp.requires_passkey and not inp.returning_verified:
         decision = "step_up"
         reasons.append("Shortened check for a returning device needs the passkey")
@@ -265,12 +278,12 @@ def score(inp: ScoreInput) -> ScoreOutput:
         reasons.append("Hidden page hint followed: confirm in person")
     elif inp.risk == "low":
         decision = "pass" if humanness >= LOW_RISK_PASS else "step_up"
-    elif humanness >= HIGH_RISK_PASS and inp.passkey_verified:
+    elif humanness >= HIGH_RISK_PASS and inp.passkey_signed_in:
         decision = "pass"
     else:
         decision = "step_up"
         if humanness >= HIGH_RISK_PASS:
-            reasons.append("High-risk action: confirm with your passkey")
+            reasons.append("High-risk action: confirm with a passkey you registered earlier")
 
     return ScoreOutput(
         humanness=round(humanness, 3),

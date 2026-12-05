@@ -26,14 +26,31 @@ def test_register_then_sign_in(client, store):
     assert store.get_device(auth.credential_id).sign_count == 1
 
 
-def test_high_risk_passes_only_with_passkey(client):
+def test_high_risk_needs_a_sign_in_with_an_earlier_passkey(client):
     auth = SoftAuthenticator()
-    s = client.post("/sessions", json={"trigger": "agent", "risk": "high"}).json()
+    high = {"trigger": "agent", "risk": "high"}
+    # Registering a brand-new passkey in the same session does NOT confirm a high-risk action.
+    s = client.post("/sessions", json=high).json()
     assert ceremony(client, s, "register", auth).status_code == 200
-    assert play(client, s, HUMAN, HUMAN_PASSIVE)["decision"] == "pass"
+    assert play(client, s, HUMAN, HUMAN_PASSIVE)["decision"] == "step_up"
+    # Signing in with that (now existing) passkey in a later session does.
+    s2 = client.post("/sessions", json=high).json()
+    assert ceremony(client, s2, "auth", auth).status_code == 200
+    assert play(client, s2, HUMAN, HUMAN_PASSIVE)["decision"] == "pass"
+    # No passkey at all: step up.
+    s3 = client.post("/sessions", json=high).json()
+    assert play(client, s3, HUMAN, HUMAN_PASSIVE)["decision"] == "step_up"
 
-    s2 = client.post("/sessions", json={"trigger": "agent", "risk": "high"}).json()
-    assert play(client, s2, HUMAN, HUMAN_PASSIVE)["decision"] == "step_up"
+
+def test_passkey_step_up_after_finish_updates_the_decision(client, store):
+    auth = SoftAuthenticator()
+    assert ceremony(client, new_session(client), "register", auth).status_code == 200
+    s = client.post("/sessions", json={"trigger": "payment", "risk": "high"}).json()
+    assert play(client, s, HUMAN, HUMAN_PASSIVE)["decision"] == "step_up"
+    assert ceremony(client, s, "auth", auth).status_code == 200
+    again = client.post(f"/sessions/{s['session_id']}/finish", json={"nonce": s["nonce"]}).json()
+    assert again["decision"] == "pass"
+    assert store.get_session(s["session_id"]).decision["decision"] == "pass"
 
 
 def test_returning_device_full_loop(client):
@@ -80,3 +97,11 @@ def test_unknown_credential_rejected(client):
     opts = client.post("/passkeys/auth/options", json=ids).json()
     cred = SoftAuthenticator().get(opts)
     assert client.post("/passkeys/auth/verify", json={**ids, "credential": cred}).status_code == 400
+
+
+def test_same_session_register_then_sign_in_is_not_enough_for_high_risk(client):
+    auth = SoftAuthenticator()
+    s = client.post("/sessions", json={"trigger": "agent", "risk": "high"}).json()
+    assert ceremony(client, s, "register", auth).status_code == 200
+    assert ceremony(client, s, "auth", auth).status_code == 200
+    assert play(client, s, HUMAN, HUMAN_PASSIVE)["decision"] == "step_up"

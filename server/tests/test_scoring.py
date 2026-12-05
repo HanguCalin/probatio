@@ -62,7 +62,7 @@ def test_client_total_capped_at_plus_3():
 
 def test_returning_device_prior_needs_its_passkey():
     without = run(HUMAN, HUMAN_PASSIVE)
-    with_prior = run(HUMAN, HUMAN_PASSIVE, passkey_verified=True, returning_verified=True)
+    with_prior = run(HUMAN, HUMAN_PASSIVE, passkey_signed_in=True, returning_verified=True)
     assert with_prior.logit == without.logit + 1
 
 
@@ -75,7 +75,7 @@ def test_shortened_plan_without_passkey_steps_up():
 
 def test_high_risk_needs_passkey_to_pass():
     assert run(HUMAN, HUMAN_PASSIVE, risk="high").decision == "step_up"
-    assert run(HUMAN, HUMAN_PASSIVE, risk="high", passkey_verified=True).decision == "pass"
+    assert run(HUMAN, HUMAN_PASSIVE, risk="high", passkey_signed_in=True).decision == "pass"
 
 
 def test_canary_anywhere_gives_trap_minus_2_and_step_up():
@@ -110,3 +110,34 @@ def test_reasons_are_explainable_strings():
     out = run(HUMAN, HUMAN_PASSIVE)
     assert out.reasons and all(isinstance(r, str) for r in out.reasons)
     assert any("Pursuit lag 182 ms" in r for r in out.reasons)
+
+
+def test_empty_or_partial_features_count_as_skipped():
+    # Downgrade attack: post {} for the tests you can't fake instead of skipping them.
+    results = {"pursuit": HUMAN["pursuit"], "light_move": {}, "hand_over_face": {"gesture_ok": True},
+               "mirror_hand": {"learning_rate": "fast", "aftereffect": 0.2}}
+    out = run(results, HUMAN_PASSIVE)
+    assert out.decision == "step_up"
+    assert any("Light & Move" in r and "Hand Over Face" in r and "Mirror Hand" in r for r in out.reasons)
+
+
+def test_skipped_tests_go_to_fallback_floor_before_escalation():
+    # A phone user whose taps look like "teleports" and who declines the tests is not escalated.
+    touch_passive = {**HUMAN_PASSIVE, "mouse_event_rate": 0, "teleport_ratio": 1.0}
+    out = run({}, touch_passive)
+    assert out.humanness < 0.30
+    assert out.decision == "step_up"
+
+
+def test_wrong_types_count_as_skipped():
+    from scoring import is_complete
+    assert not is_complete("pursuit", {k: True for k in HUMAN["pursuit"]})          # booleans aren't numbers
+    assert not is_complete("hand_over_face", {**HUMAN["hand_over_face"], "gesture_ok": 7.5})
+    assert not is_complete("hand_over_face", {**HUMAN["hand_over_face"], "landmark_glitch": "false"})
+    assert is_complete("hand_over_face", HUMAN["hand_over_face"])
+
+
+def test_floor_reason_shows_the_passkey_was_done():
+    out = run({}, HUMAN_PASSIVE, passkey_signed_in=True)
+    assert out.decision == "step_up"
+    assert any("passkey confirmed, lower limit applies" in r for r in out.reasons)

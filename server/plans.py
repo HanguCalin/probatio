@@ -1,4 +1,6 @@
-"""Server-random test plans. The client gets the stimulus, never the answer (pursuit path stays server-side)."""
+"""Server-random test plans. The client gets the stimulus parameters, never the expected answer.
+Note: contracts §1 sends the pursuit `seed` to the client, so a client that knows the path algorithm can
+rebuild the path. Proposed contract change: keep the seed server-side (see PR #4 / handoff)."""
 
 import random
 

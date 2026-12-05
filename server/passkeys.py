@@ -1,6 +1,9 @@
 """Passkeys (WebAuthn via py_webauthn). Every ceremony is bound to a Probatio session (session_id + nonce),
-so the server knows which session the passkey confirms. Options responses are the standard WebAuthn JSON
-the browser passes to navigator.credentials.create()/get() (e.g. with @simplewebauthn/browser)."""
+so the server knows which session the passkey confirms. Only a sign-in (auth) with a passkey registered
+before this session started counts for high-risk actions; registering a new one only enrols the device.
+Known limit: someone can register in a throwaway session first, then sign in; the passkey still makes
+them accountable. Ceremonies also work after /finish: call /finish again to get the updated decision.
+Options responses are the standard WebAuthn JSON for navigator.credentials.create()/get()."""
 
 import uuid
 from typing import Any
@@ -76,7 +79,7 @@ def register_verify(body: CeremonyFinish, store: Store = Depends(get_store), cfg
         raise HTTPException(409, "credential already registered")
     store.add_device(DeviceRecord(credential_id=cred_id, public_key=v.credential_public_key,
                                   sign_count=v.sign_count, user_handle=rec.id))
-    store.mark_passkey(rec.id, cred_id)
+    store.mark_passkey(rec.id, cred_id, signed_in=False)  # a brand-new passkey binds nobody yet
     return PasskeyVerified(credential_id=cred_id)
 
 
@@ -112,6 +115,7 @@ def auth_verify(body: CeremonyFinish, store: Store = Depends(get_store), cfg: Se
     except Exception as e:
         raise HTTPException(400, f"sign-in failed: {e}")
     store.update_sign_count(dev.credential_id, v.new_sign_count)
-    store.mark_passkey(rec.id, dev.credential_id)
+    # Only a passkey that existed before this session confirms anything (same-session register+sign-in doesn't).
+    store.mark_passkey(rec.id, dev.credential_id, signed_in=dev.created_at < rec.created_at)
     return PasskeyVerified(credential_id=dev.credential_id)
 

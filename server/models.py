@@ -1,8 +1,9 @@
 """Pydantic models for the API in contracts/README.md §1. Do not rename fields: the contract is frozen."""
 
+import math
 from typing import Annotated, Any, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Trigger = Literal["login", "payment", "agent"]
 Risk = Literal["low", "high"]
@@ -94,11 +95,26 @@ class CreateSessionResponse(BaseModel):
 # --- Results, signals, finish -----------------------------------------------
 
 
+def _finite(value: Any) -> Any:
+    """Postgres jsonb rejects NaN/Infinity, and they are never real measurements."""
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("NaN and Infinity are not allowed")
+    if isinstance(value, dict):
+        for v in value.values():
+            _finite(v)
+    elif isinstance(value, list):
+        for v in value:
+            _finite(v)
+    return value
+
+
 class ResultsRequest(BaseModel):
     nonce: str
     test: TestName
     features: dict[str, Any]
-    client_duration_ms: float = Field(ge=0)
+    client_duration_ms: float = Field(ge=0, allow_inf_nan=False)
+
+    _check_finite = field_validator("features")(_finite)
 
 
 class SignalsRequest(BaseModel):
@@ -106,8 +122,14 @@ class SignalsRequest(BaseModel):
     passive: dict[str, Any] = Field(default_factory=dict)
     trap_fields: dict[str, Any] = Field(
         default_factory=dict,
-        description="Keyed by trap id or field testid; any value the user (or agent) produced",
+        description=(
+            "Under a trap id: true / non-empty only if that trap was tripped (ghost field's value, decoy "
+            "clicked, hidden format rule followed). Under a field testid (e.g. ref-input): what was typed; "
+            "only scanned for canaries."
+        ),
     )
+
+    _check_finite = field_validator("passive", "trap_fields")(_finite)
 
 
 class FinishRequest(BaseModel):
