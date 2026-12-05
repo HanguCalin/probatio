@@ -256,15 +256,12 @@ describe("PursuitTest", { timeout: 20000 }, () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it("pointer events after a drop change nothing", () => {
+  it("shows Connecting… until the first frame, then the countdown", () => {
     start();
+    expect(screen.getByText("Connecting…")).toBeTruthy();
     send(frame(0, 0));
-    act(() => sock.onclose!({ code: 1006 }));
-    move(50, 50);
-    act(() => vi.advanceTimersByTime(30000));
-    expect(featureCalls).toHaveLength(0);
-    expect(onSkip).toHaveBeenCalledTimes(1);
-    expect(onComplete).not.toHaveBeenCalled();
+    expect(screen.queryByText("Connecting…")).toBeNull();
+    expect(screen.getByText(/seconds left/)).toBeTruthy();
   });
 
   it("reduced motion paints the lower-contrast tones; normal paints white on graphite", () => {

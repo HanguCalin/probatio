@@ -60,6 +60,8 @@ export default function PursuitTest({ params, session, reducedMotion, onComplete
   const [phase, setPhase] = useState<Phase>("intro");
   const [notice, setNotice] = useState("");
   const [secondsLeft, setSecondsLeft] = useState(Math.ceil(durationMs / 1000));
+  // Until the first frame (a sleeping server can take a while), say so instead of a frozen countdown.
+  const [connected, setConnected] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
@@ -134,9 +136,14 @@ export default function PursuitTest({ params, session, reducedMotion, onComplete
       return skipWithNotice(DROPPED);
     }
     let shownSeconds = Math.ceil(durationMs / 1000);
+    let connected = false;
     l.run = watchPursuit(socket, now, {
       onFrame(f) {
         armWatchdog(FRAME_GAP_MS);
+        if (!connected) {
+          connected = true;
+          setConnected(true);
+        }
         if (ctx && image) {
           paintFrame(f.bits, image.data, tones.on, tones.off);
           ctx.putImageData(image, 0, 0);
@@ -151,7 +158,12 @@ export default function PursuitTest({ params, session, reducedMotion, onComplete
       onEnd({ frames, path }) {
         const clientDurationMs = Math.round(now());
         stopLive(l); // stops recording: the trace is final from here on
-        const features = pursuitFeatures(frames, path, l.pointer);
+        let features: ReturnType<typeof pursuitFeatures> = null;
+        try {
+          features = pursuitFeatures(frames, path, l.pointer);
+        } catch (err) {
+          console.error(err); // never leave the user on a frozen "0 seconds left"
+        }
         if (!features) return skipWithNotice(NO_TRACE);
         l.finished = true;
         propsRef.current.onComplete({ features, client_duration_ms: clientDurationMs });
@@ -173,7 +185,7 @@ export default function PursuitTest({ params, session, reducedMotion, onComplete
     <div className="flex flex-col gap-4">
       {/* PlayFlow already prints the instruction above; this only adds what's new. */}
       <p className="text-[15px] leading-snug text-muted">
-        Tap Start, then keep following the shape until the time runs out (about {Math.round(durationMs / 1000)}{" "}
+        Press Start, then keep following the shape until the time runs out (about {Math.round(durationMs / 1000)}{" "}
         seconds).
       </p>
 
@@ -196,7 +208,7 @@ export default function PursuitTest({ params, session, reducedMotion, onComplete
           ) : (
             <>
               <p className="text-[15px] font-semibold tabular-nums">
-                {secondsLeft} {secondsLeft === 1 ? "second" : "seconds"} left
+                {connected ? `${secondsLeft} ${secondsLeft === 1 ? "second" : "seconds"} left` : "Connecting…"}
               </p>
               <div className="h-2 w-full bg-rule" aria-hidden="true">
                 {/* Inline transform (not a scale-* class): Tailwind 4's scale utilities set `scale`, which would stack. */}
