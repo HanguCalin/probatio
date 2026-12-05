@@ -97,7 +97,8 @@ describe("PlayFlow", () => {
     api.createSession.mockResolvedValueOnce(laptopSession("s2"));
     fireEvent.click(allow);
     await screen.findByTestId("test-next-btn");
-    expect(passive.resetPassive.mock.calls.length).toBeGreaterThan(resetsBefore);
+    // The reset runs in the effect after the new session renders: wait for it, don't race it.
+    await waitFor(() => expect(passive.resetPassive.mock.calls.length).toBeGreaterThan(resetsBefore));
   });
 
   it("camera denied: no camera label is recorded", async () => {

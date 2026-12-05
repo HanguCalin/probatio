@@ -105,9 +105,16 @@ export const mock = {
     store.set(session.session_id, { session, body, results: new Map() });
     return delay(session);
   },
-  status(s: Pick<Session, "session_id">): Promise<SessionStatus> {
-    const st = store.get(s.session_id);
-    if (!st?.finish) return delay({ status: "open" });
+  status(s: Pick<Session, "session_id" | "nonce">): Promise<SessionStatus> {
+    let st = store.get(s.session_id);
+    if (!st) {
+      // The phone's /play?session= runs in another tab or browser, so it can't see the laptop's mock
+      // sessions: make up a phone session under that id, so the join flow can be tried in dev.
+      const session: Session = { session_id: s.session_id, nonce: s.nonce, plan: plan("phone"), traps: traps() };
+      st = { session, body: { trigger: "agent", risk: "high", device: "phone" }, results: new Map() };
+      store.set(s.session_id, st);
+    }
+    if (!st.finish) return delay({ status: "open", plan: st.session.plan, traps: st.session.traps });
     return delay({ status: "finished", humanness: st.finish.humanness, decision: st.finish.decision });
   },
   results(s: Pick<Session, "session_id">, body: ResultsBody): Promise<void> {

@@ -9,7 +9,7 @@ import { TrapLayer } from "@/components/traps/TrapLayer";
 import { useXray } from "@/components/traps/useXray";
 import { resetPassive, setCameraLabel, startPassive } from "@/lib/passive";
 import { savedCredential } from "@/lib/passkey";
-import { ApiError, createSession, isMock, postResults, warmUp } from "@/lib/api/client";
+import { ApiError, createSession, isMock, joinSession, postResults, warmUp, type JoinResult } from "@/lib/api/client";
 import { setMockOnly } from "@/lib/api/mock";
 import { isTestId } from "@/lib/api/plans";
 import type { Actor, CreateSessionBody, Device, PlanItem, Session, TestId } from "@/lib/api/types";
@@ -22,12 +22,23 @@ const SESSION_MAX_AGE_MS = 10 * 60 * 1000;
 
 const ACTORS: readonly Actor[] = ["human", "browser_use", "smart_bot", "replay"];
 
-/** `/play?actor=` (contracts §7, default human) and the dev-only `?only=<test_id>` (mock server only). */
-function readUrl(): { actor: Actor; only: TestId | null } {
+type JoinRef = { session_id: string; nonce: string };
+
+/**
+ * `/play?actor=` (contracts §7, default human), the dev-only `?only=<test_id>` (mock server only), and
+ * `?session=&nonce=` from the bank QR code (contracts §6 step 4): run that existing session, not a new one.
+ */
+function readUrl(): { actor: Actor; only: TestId | null; join: JoinRef | null } {
   const q = new URLSearchParams(window.location.search);
   const a = q.get("actor");
   const only = q.get("only");
-  return { actor: ACTORS.includes(a as Actor) ? (a as Actor) : "human", only: isTestId(only) ? only : null };
+  const session_id = q.get("session")?.trim();
+  const nonce = q.get("nonce")?.trim();
+  return {
+    actor: ACTORS.includes(a as Actor) ? (a as Actor) : "human",
+    only: isTestId(only) ? only : null,
+    join: session_id && nonce ? { session_id, nonce } : null,
+  };
 }
 
 const sessionBody = (device: Device): CreateSessionBody => {
@@ -92,6 +103,9 @@ export function PlayFlow() {
   const [run, setRun] = useState(0);
   const [posting, setPosting] = useState(false);
   const [expired, setExpired] = useState(false);
+  // Bank phone side: this page runs the laptop's session B, so there is no new session to start.
+  const [joinState, setJoinState] = useState<"none" | "open" | "finished" | "bad_link">("none");
+  const joining = joinState !== "none";
   // Each test reports once; a late or second callback (socket onclose after unmount, a timer after
   // skip) for a step already handled is ignored, however many steps later it arrives. A ref, so two
   // calls in one tick can't both pass. Keys hold the session id, so a new session starts clean.
@@ -126,7 +140,7 @@ export function PlayFlow() {
   useEffect(() => {
     let cancelled = false;
     const d = detectDevice();
-    const { only } = readUrl();
+    const { only, join } = readUrl();
     try {
       if (only && isMock()) setMockOnly(only);
     } catch {
@@ -134,16 +148,27 @@ export function PlayFlow() {
     }
     // Wake a sleeping server first: its first answer can take ~1 min, past the request timeout.
     warmUp()
-      .then(() => createSession(sessionBody(d)))
-      .then((s) => {
+      .then((): Promise<JoinResult> =>
+        join ? joinSession(join) : createSession(sessionBody(d)).then((session) => ({ kind: "open", session })),
+      )
+      .then((r) => {
         if (cancelled) return;
-        setDevice(d);
-        setSession(s);
+        setJoinState(!join ? "none" : r.kind === "finished" ? "finished" : "open");
+        if (r.kind === "expired") return setExpired(true);
+        if (r.kind === "finished") return;
+        // Session B is always a phone session (contracts §6 step 1): its plan needs the motion prompt
+        // even where the device check guesses "laptop" (an iPad reporting as a Mac, desktop mode).
+        setDevice(join ? "phone" : d);
+        setSession(r.session);
         setSessionAt(Date.now());
       })
       .catch((err) => {
         console.error(err);
-        if (!cancelled) setLoadError(true);
+        if (cancelled) return;
+        // A wrong nonce or an unknown session: the same link can never work, so no "Try again".
+        if (join && err instanceof ApiError && (err.status === 403 || err.status === 404)) {
+          setJoinState("bad_link");
+        } else setLoadError(true);
       });
     return () => {
       cancelled = true;
@@ -183,6 +208,36 @@ export function PlayFlow() {
     setLoadError(false);
     setExpired(false);
     setRun((r) => r + 1);
+  }
+
+  if (joinState === "bad_link") {
+    return (
+      <Shell head={<Head status={null} />}>
+        <div className="mx-auto w-full max-w-xl px-5 pt-8">
+          <h1 className="text-[28px] font-extrabold leading-tight">This code doesn&apos;t work</h1>
+          <p className="mt-3 text-[17px] leading-relaxed">
+            Start the payment again on the laptop, then scan the new code.
+          </p>
+        </div>
+      </Shell>
+    );
+  }
+
+  if (joining && (expired || joinState === "finished")) {
+    return (
+      <Shell head={<Head status={null} />}>
+        <div className="mx-auto w-full max-w-xl px-5 pt-8">
+          <h1 className="text-[28px] font-extrabold leading-tight">
+            {expired ? "This payment check timed out" : "This payment check is already done"}
+          </h1>
+          <p className="mt-3 text-[17px] leading-relaxed">
+            {expired
+              ? "A check stays open for 15 minutes. Start the payment again on the laptop, then scan the new code."
+              : "The laptop shows the outcome. To check again, start the payment again on the laptop and scan the new code."}
+          </p>
+        </div>
+      </Shell>
+    );
   }
 
   if (expired) {
@@ -244,7 +299,8 @@ export function PlayFlow() {
     setCamera("asking");
     setMotion("asking");
     // A page left open past the server's session lifetime gets a fresh session before the tests start.
-    const renewed = Date.now() - sessionAt > SESSION_MAX_AGE_MS ? createSession(sessionBody(device)) : null;
+    // Never for the bank's session B: the laptop waits on that one session.
+    const renewed = !joining && Date.now() - sessionAt > SESSION_MAX_AGE_MS ? createSession(sessionBody(device)) : null;
     const [c, m] = await Promise.all([cameraResult, motionResult]);
     if (renewed) {
       try {
@@ -347,7 +403,9 @@ export function PlayFlow() {
           </>
         )}
 
-        {done && <ResultScreen key={session.session_id} session={session} onExpired={() => setExpired(true)} />}
+        {done && (
+          <ResultScreen key={session.session_id} session={session} confirmFirst={joining} onExpired={() => setExpired(true)} />
+        )}
 
         <GateList gates={gates} step={step} outcomeOf={(i) => outcomeOf(flow, i)} />
 
@@ -364,42 +422,44 @@ export function PlayFlow() {
           </>
         )}
 
-        <div ref={actionsRef} className="sticky bottom-0 -mx-5 mt-auto border-t-2 border-graphite bg-floor px-5 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] lg:static lg:mx-0 lg:mt-6 lg:border-0 lg:px-0 lg:pt-0">
-          {step === 0 && !asked && !ready && (
-            <>
-              <PrimaryButton testId="start-btn" onClick={() => setReady(true)}>
-                Start the check
+        {/* The bank phone has nothing to offer here once done: no empty sticky bar. */}
+        {!(done && joining) && (
+          <div ref={actionsRef} className="sticky bottom-0 -mx-5 mt-auto border-t-2 border-graphite bg-floor px-5 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] lg:static lg:mx-0 lg:mt-6 lg:border-0 lg:px-0 lg:pt-0">
+            {step === 0 && !asked && !ready && (
+              <>
+                <PrimaryButton testId="start-btn" onClick={() => setReady(true)}>
+                  Start the check
+                </PrimaryButton>
+                <p className="mt-3 text-center text-[15px]">You can skip any test you can&apos;t do.</p>
+              </>
+            )}
+
+            {step === 0 && !asked && ready && (
+              <>
+                <PrimaryButton testId="sensors-allow-btn" onClick={askAccess} busy={camera === "asking"}>
+                  {camera === "asking"
+                    ? "Waiting for your browser…"
+                    : device === "phone"
+                      ? "Allow camera and motion"
+                      : "Allow the camera"}
+                </PrimaryButton>
+                <p className="mt-3 text-center text-[15px]">You can skip any test you can&apos;t do.</p>
+              </>
+            )}
+
+            {step === 0 && asked && camera === "granted" && (
+              <PrimaryButton testId="test-next-btn" onClick={() => advance("cleared")}>
+                Next: {next?.name ?? "your result"}
               </PrimaryButton>
-              <p className="mt-3 text-center text-[15px]">You can skip any test you can&apos;t do.</p>
-            </>
-          )}
+            )}
 
-          {step === 0 && !asked && ready && (
-            <>
-              <PrimaryButton testId="sensors-allow-btn" onClick={askAccess} busy={camera === "asking"}>
-                {camera === "asking"
-                  ? "Waiting for your browser…"
-                  : device === "phone"
-                    ? "Allow camera and motion"
-                    : "Allow the camera"}
-              </PrimaryButton>
-              <p className="mt-3 text-center text-[15px]">You can skip any test you can&apos;t do.</p>
-            </>
-          )}
-
-          {step === 0 && asked && camera === "granted" && (
-            <PrimaryButton testId="test-next-btn" onClick={() => advance("cleared")}>
-              Next: {next?.name ?? "your result"}
-            </PrimaryButton>
-          )}
-
-          {step === 0 && asked && camera === "denied" && (
-            <div className="flex flex-col gap-3">
-              <PrimaryButton onClick={askAccess}>Try again</PrimaryButton>
-              <SecondaryButton testId="test-next-btn" onClick={() => advance("skipped")}>
-                Continue without camera
-              </SecondaryButton>
-            </div>
+            {step === 0 && asked && camera === "denied" && (
+              <div className="flex flex-col gap-3">
+                <PrimaryButton onClick={askAccess}>Try again</PrimaryButton>
+                <SecondaryButton testId="test-next-btn" onClick={() => advance("skipped")}>
+                  Continue without camera
+                </SecondaryButton>
+              </div>
           )}
 
           {step === 0 && asked && camera === "unavailable" && (
@@ -410,6 +470,7 @@ export function PlayFlow() {
 
           {done && <PrimaryButton onClick={retry}>Run the check again</PrimaryButton>}
         </div>
+        )}
       </div>
     </Shell>
   );

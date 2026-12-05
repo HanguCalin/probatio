@@ -79,7 +79,14 @@ export type FinishResponse = {
   reasons: string[];
 };
 
-export type SessionStatus = { status: "open" | "finished" | "expired"; humanness?: number; decision?: Decision };
+export type SessionStatus = {
+  status: "open" | "finished" | "expired";
+  humanness?: number;
+  decision?: Decision;
+  /** Only while `status` is "open": the same plan and traps POST /sessions returned (bank phone join, contracts §6). */
+  plan?: PlanItem[];
+  traps?: Trap[];
+};
 
 export type LeaderboardEntry = { nickname: string; humanness: number; actor: Actor | null };
 

@@ -8,9 +8,9 @@ import { passkeysSupported, runPasskey, saveCredential, savedCredential } from "
 /** What the last action ended in. */
 type Outcome = "idle" | "signed_in" | "cancelled" | "update_error" | "saved" | "save_error";
 
-const primary =
+export const primary =
   "on-graphite flex min-h-16 w-full items-center justify-between gap-4 rounded-[10px] bg-graphite px-6 py-3 text-left text-[21px] leading-tight font-extrabold text-panel transition-colors duration-150 hover:bg-graphite-hover active:translate-y-px disabled:cursor-wait disabled:opacity-70";
-const secondary =
+export const secondary =
   "min-h-14 w-full rounded-[10px] border-2 border-graphite bg-floor px-6 py-2.5 text-[18px] leading-tight font-semibold transition-colors duration-150 hover:bg-panel disabled:cursor-wait disabled:opacity-70";
 
 const MESSAGES: Partial<Record<Outcome, string>> = {
@@ -25,21 +25,24 @@ const MESSAGES: Partial<Record<Outcome, string>> = {
  * The passkey step after /finish (contracts §1). A step-up can be confirmed with a passkey this device
  * registered in an earlier check: sign in, then /finish again for the updated decision (the server may
  * keep step_up with a lower limit). A device without one can save one; it confirms the next check,
- * not this one. Cancelling is never a block.
+ * not this one. Cancelling is never a block. `signedIn`: the bank phone already signed in before its
+ * first /finish (ResultScreen `confirmFirst`), so a step-up shows that instead of asking again.
  */
 export function PasskeyStep({
   session,
   result,
   onUpdated,
   onExpired,
+  signedIn = false,
 }: {
   session: Session;
   result: FinishResponse;
+  signedIn?: boolean;
   onUpdated: (r: FinishResponse) => void;
   onExpired?: () => void;
 }) {
   const [working, setWorking] = useState<"auth" | "register" | "finish" | null>(null);
-  const [outcome, setOutcome] = useState<Outcome>("idle");
+  const [outcome, setOutcome] = useState<Outcome>(signedIn && result.decision === "step_up" ? "signed_in" : "idle");
   if (!passkeysSupported() || result.decision === "escalate") return null;
 
   // A session past its 15 minutes (410) gets the timed-out screen, not a retry that can never work.
