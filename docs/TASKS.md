@@ -1,0 +1,116 @@
+# Probatio: tasks per person
+
+Everyone works in parallel. The only shared dependency is `contracts/`, drafted by Calin in the first hour and agreed by all three. After that, nobody waits for anybody.
+
+**Folder ownership:** `client/` = Calin · `client/lib/features/` = Tudor · `server/` = Matei (except the frame streamer, Calin) · `attacks/`, `analysis/` = Tudor · `contracts/` = shared, changed only when all three agree.
+
+**Secrets:** real keys and connection strings live only in your local `.env` (never committed). Variable names are in `.env.example`.
+
+---
+
+## Step 0: together, ~1 hour
+
+- [ ] **Calin:** repo access for Matei and Tudor, protect `main`
+- [ ] **Calin:** first draft of `contracts/README.md` (API, feature, bot contracts) with Claude, shared within 20–30 min
+- [ ] **Matei:** review the API contract; turn it into Pydantic models
+- [ ] **Tudor:** review the feature contract; add example JSON files
+- [ ] **Calin + Tudor:** agree the `data-testid` list the bots will use
+- [ ] **All:** agree on the contracts, merge, then split up
+
+---
+
+## Calin: accounts, infra, frontend, camera tests, integration (~50%)
+
+### Accounts and infrastructure (do first, hand out access)
+
+- [ ] **Neon:** create project `probatio`, region EU (Frankfurt). Create branches `main` (demo), `matei-dev`, `tudor-dev`. Copy each branch's **pooled** connection string (host contains `-pooler`) and send it privately to its owner
+- [ ] **GitHub:** invite Matei and Tudor; protect `main` (PRs only)
+- [ ] **HTTPS:** Cloudflare Tunnel (`cloudflared tunnel --url http://localhost:3000`) for quick HTTPS to a laptop, or a Render/Fly deploy for the server
+- [ ] **LLM API key** for browser-use (for Tudor), **with a spending limit**
+- [ ] Keep `.env.example` up to date when you add a variable
+
+### Frontend
+
+- [ ] Next.js app shell (PWA), routes `play`, `stage`, `bank`
+- [ ] Mock API (MSW or static JSON from `contracts/`) until Matei's server is connected
+- [ ] Camera + motion permission flow, tested on iPhone and Android by H6 (`DeviceMotionEvent.requestPermission()` inside a tap handler)
+- [ ] Raw collectors for the passive layer (pointer, touch, key, paste, focus events, WebGL renderer string, camera labels) feeding Tudor's `passive.js`
+- [ ] Radar chart + result card
+- [ ] Stage view: radars side by side, QR leaderboard, attack matrix, "human false positives" view
+- [ ] Trap rendering from the server's trap config + X-ray mode
+- [ ] Bank scene: agent request → phone push → step-up → passkey
+- [ ] UI style (Calin is choosing it); reduced-motion mode, no strobing
+
+### Tests (end to end)
+
+- [ ] **Motion-Noise Pursuit:** WebSocket frame streamer in `server/challenges.py` (1-bit 256×256, ~30 fps, path from the session's random seed) + client UI with per-frame timestamps; features via Tudor's `pursuit.js`
+- [ ] **Light & Move:** MediaPipe face, colour schedule rendering, skin-colour sampling, motion samples, sync features
+- [ ] **Hand Over Face:** MediaPipe Hand + Face Landmarker, command prompts from the server, onset delay, gesture check, landmark-glitch check (laptop first)
+- [ ] **Mirror Hand:** UI only; features via Tudor's `mirrorHand.js`
+
+### Integration and demo
+
+- [ ] Swap mocks for the real API
+- [ ] Import Tudor's feature modules
+- [ ] Deploy; HTTPS on all phones
+- [ ] Backup video of every demo segment
+
+---
+
+## Matei: backend core, scoring, database (~25%)
+
+**How you work without a frontend:** FastAPI's `/docs` page lets you call every endpoint in the browser. Automated tests with pytest + httpx. Your own Neon branch (`matei-dev`) to break freely.
+
+- [ ] FastAPI skeleton in `server/`, CORS from `.env`, `/health`
+- [ ] Pydantic models from `contracts/`
+- [ ] **Sessions:** create session, nonce, random test plan (which tests, in which order, with parameters)
+- [ ] **Random parameters:** pursuit path seed, colour schedule (slow hue shifts, ≤ 3 changes/s, no saturated red), Hand Over Face commands (2 from the pool), Mirror Hand rotation angle (30–60°), trap config (2–3 traps from Tudor's pool, session-unique canary token)
+- [ ] **Results endpoint:** accepts feature JSON per test, checks the nonce, stores in `results`
+- [ ] **Scoring engine** (`scoring.py`): families, `max` within family, clip to [−2, +2], cap client total at +3, prior +1 for returning passkey device, sigmoid → humanness %; decision tiers by action risk; fallback floor. Unit tests: "bot-like features must score under 60%", "human-like over 90%"
+- [ ] **Canary check:** did any submitted field contain this session's canary? → trap family −2
+- [ ] **Database:** tables `devices`, `sessions`, `results`, `decisions`, `leaderboard` (view), migration SQL, seed script with fake sessions
+- [ ] **Calibration mode:** when `CALIBRATION_MODE=true`, sessions can be labelled with an `actor` (`human`, `browser_use`, `smart_bot`, `replay`)
+- [ ] **Passkeys** (py_webauthn): register/auth options + verify; unit tests now, real test later with Chrome's virtual authenticator
+- [ ] Returning-device rule: known passkey device with good history → fewer tests in the plan
+- [ ] After H16: apply calibrated weights from Tudor
+
+**Done when:** every endpoint in `contracts/` works in `/docs`, tests pass, and the scoring tests pass with Tudor's example JSON.
+
+---
+
+## Tudor: feature modules, attacks, calibration (~25%)
+
+**How you work without a frontend:** feature modules are pure functions (data in, features out), tested with Vitest on generated data. A ~50-line plain HTML capture page records real mouse/touch/motion events and downloads them as JSON (your own tool, not the app). Bots first target the capture page or a dummy form; the `data-testid` contract makes them work on the real app later.
+
+### Feature modules (`client/lib/features/`, pure JS, no UI)
+
+- [ ] `pursuit.js`: shape path + pointer path → lag (cross-correlation), overshoot, corrections, error variability
+- [ ] `mirrorHand.js`: traces per phase → learning curve, aftereffect
+- [ ] `passive.js`: event log → mouse event rate, teleport-click ratio, text without key events, input-type mismatch, WebGL renderer verdict
+- [ ] Synthetic data generators: human-like (jitter, lag, corrections) vs bot-like (straight lines, zero lag, teleports)
+- [ ] Vitest tests for every module; outputs match the feature contract
+- [ ] Capture page (`analysis/capture.html`) to record real traces
+
+### Attacks (`attacks/`)
+
+- [ ] `browser_use_agent.py`: browser-use + LLM key, completes the flow by `data-testid`
+- [ ] `smart_bot.py`: Playwright with human-like curved mouse paths and jitter
+- [ ] `frame_diff.py`: frame-differencing solver; first on your own generated noise frames, then Matei's/Calin's stream
+- [ ] `obs_replay.md`: OBS virtual-camera replay setup with a recorded video
+
+### Content and analysis
+
+- [ ] Agent-trap wording pool: 8–10 variants across the 4 trap types, as JSON (`contracts/traps.json`). Rules: looks like normal UI copy, never mentions AI/bot/agent/test, contains `{canary}` where relevant
+- [ ] Calibration notebook (`analysis/calibration.ipynb`): pandas from Neon, compare human vs bot per feature, propose weights
+- [ ] Attack matrix: which attack beats which layer (fill during calibration)
+
+**Done when:** modules pass tests on synthetic and captured data, all four attacks run against the dummy page, and the trap pool is merged.
+
+---
+
+## Integration (after the frontend is ready)
+
+1. Calin swaps mocks for the real API (same contract).
+2. Calin imports Tudor's modules into the test screens.
+3. Tudor points the bots at the real app.
+4. Calibration: everyone plays 5×, each bot runs 5×; Tudor proposes weights; Matei updates scoring.
