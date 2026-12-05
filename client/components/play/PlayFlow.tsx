@@ -82,6 +82,8 @@ export function PlayFlow() {
   const [step, setStep] = useState(0); // 0 = access gate, 1..n = tests, n+1 = done
   const [camera, setCamera] = useState<Access>("idle");
   const [motion, setMotion] = useState<Access>("idle");
+  // Start (start-btn) and the permission tap (sensors-allow-btn) are two taps (contracts §4).
+  const [ready, setReady] = useState(false);
   const [outcomes, setOutcomes] = useState<Record<number, Outcome>>({});
   const [run, setRun] = useState(0);
   const [posting, setPosting] = useState(false);
@@ -146,7 +148,7 @@ export function PlayFlow() {
   // When the buttons swap (Start → access result → tests), the focused button unmounts and focus would
   // fall back to <body>. Hand it to the new first button, but never steal focus the user put elsewhere.
   const actionsRef = useRef<HTMLDivElement>(null);
-  const viewKey = `${session?.session_id}:${step}:${hasAsked({ camera })}`;
+  const viewKey = `${session?.session_id}:${step}:${ready}:${hasAsked({ camera })}`;
   const lastViewKey = useRef(viewKey);
   useEffect(() => {
     if (lastViewKey.current === viewKey) return;
@@ -166,6 +168,7 @@ export function PlayFlow() {
     setStep(0);
     setCamera("idle");
     setMotion("idle");
+    setReady(false);
     setOutcomes({});
   }
 
@@ -352,10 +355,23 @@ export function PlayFlow() {
         )}
 
         <div ref={actionsRef} className="sticky bottom-0 -mx-5 mt-auto border-t-2 border-graphite bg-floor px-5 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] lg:static lg:mx-0 lg:mt-6 lg:border-0 lg:px-0 lg:pt-0">
-          {step === 0 && !asked && (
+          {step === 0 && !asked && !ready && (
             <>
-              <PrimaryButton testId="start-btn" onClick={askAccess} busy={camera === "asking"}>
-                {camera === "asking" ? "Waiting for your browser…" : "Start the check"}
+              <PrimaryButton testId="start-btn" onClick={() => setReady(true)}>
+                Start the check
+              </PrimaryButton>
+              <p className="mt-3 text-center text-[15px]">You can skip any test you can&apos;t do.</p>
+            </>
+          )}
+
+          {step === 0 && !asked && ready && (
+            <>
+              <PrimaryButton testId="sensors-allow-btn" onClick={askAccess} busy={camera === "asking"}>
+                {camera === "asking"
+                  ? "Waiting for your browser…"
+                  : device === "phone"
+                    ? "Allow camera and motion"
+                    : "Allow the camera"}
               </PrimaryButton>
               <p className="mt-3 text-center text-[15px]">You can skip any test you can&apos;t do.</p>
             </>

@@ -30,6 +30,11 @@ const laptopSession = (id = "s1"): Session => ({
 const T0 = 1_800_000_000_000;
 const ELEVEN_MINUTES = 11 * 60 * 1000;
 const startBtn = () => screen.findByTestId("start-btn");
+/** Start, then the permission tap (contracts §4: start-btn, then sensors-allow-btn). */
+async function allowBtn() {
+  fireEvent.click(await startBtn());
+  return screen.findByTestId("sensors-allow-btn");
+}
 
 beforeEach(() => {
   vi.spyOn(Date, "now").mockReturnValue(T0);
@@ -54,7 +59,7 @@ describe("PlayFlow", () => {
 
   it("camera allowed: the result is announced and focus moves to the next button", async () => {
     render(<PlayFlow />);
-    fireEvent.click(await startBtn());
+    fireEvent.click(await allowBtn());
     const next = await screen.findByTestId("test-next-btn");
     expect(next.textContent).toContain("Next: Follow the shape");
     expect(screen.getByRole("status").textContent).toContain("Camera: Allowed.");
@@ -64,7 +69,7 @@ describe("PlayFlow", () => {
   it("camera denied: hand over face is skipped and the user can go on without the camera", async () => {
     perms.requestCamera.mockResolvedValue("denied");
     render(<PlayFlow />);
-    fireEvent.click(await startBtn());
+    fireEvent.click(await allowBtn());
     expect((await screen.findByTestId("test-next-btn")).textContent).toContain("Continue without camera");
     const row = screen.getByText("Hand over face").closest("li");
     expect(row?.textContent).toContain("Skipped");
@@ -78,16 +83,26 @@ describe("PlayFlow", () => {
     expect(api.createSession).toHaveBeenCalledTimes(2);
   });
 
+  it("Start moves focus to the permission button, which is a separate tap", async () => {
+    render(<PlayFlow />);
+    const start = await startBtn();
+    start.focus();
+    fireEvent.click(start);
+    const allow = await screen.findByTestId("sensors-allow-btn");
+    await waitFor(() => expect(document.activeElement).toBe(allow));
+    expect(perms.requestCamera).not.toHaveBeenCalled();
+  });
+
   it("a fresh session is not renewed on Start", async () => {
     render(<PlayFlow />);
-    fireEvent.click(await startBtn());
+    fireEvent.click(await allowBtn());
     await screen.findByTestId("test-next-btn");
     expect(api.createSession).toHaveBeenCalledTimes(1);
   });
 
   it("a session older than 10 minutes is renewed on Start", async () => {
     render(<PlayFlow />);
-    const start = await startBtn();
+    const start = await allowBtn();
     vi.mocked(Date.now).mockReturnValue(T0 + ELEVEN_MINUTES);
     api.createSession.mockResolvedValueOnce(laptopSession("s2"));
     fireEvent.click(start);
@@ -97,7 +112,7 @@ describe("PlayFlow", () => {
 
   it("a failed renewal shows Try again, which brings back a working Start button", async () => {
     render(<PlayFlow />);
-    const start = await startBtn();
+    const start = await allowBtn();
     vi.mocked(Date.now).mockReturnValue(T0 + ELEVEN_MINUTES);
     api.createSession.mockRejectedValueOnce(new Error("offline"));
     fireEvent.click(start);
@@ -105,6 +120,8 @@ describe("PlayFlow", () => {
     const again = (await startBtn()) as HTMLButtonElement;
     expect(again.disabled).toBe(false);
     expect(again.textContent).toContain("Start the check");
+    fireEvent.click(again);
+    expect(((await screen.findByTestId("sensors-allow-btn")) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("a plan with no tests left does not promise any", async () => {

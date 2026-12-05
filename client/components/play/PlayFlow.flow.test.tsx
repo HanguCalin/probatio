@@ -62,6 +62,7 @@ const finish = { humanness: 0.93, decision: "pass", families: { motor: 1.6, phys
 async function toFirstTest() {
   render(<PlayFlow />);
   fireEvent.click(await screen.findByTestId("start-btn"));
+  fireEvent.click(await screen.findByTestId("sensors-allow-btn"));
   fireEvent.click(await screen.findByTestId("test-next-btn"));
   await screen.findByText("stub-complete");
 }
