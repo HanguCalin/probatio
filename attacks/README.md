@@ -4,7 +4,8 @@ Our own red team. Results feed the attack matrix in the demo: [ATTACK_MATRIX.md]
 
 | File | What | Status |
 | --- | --- | --- |
-| `frame_diff.py` | Frame-differencing solver for the pursuit stream; own noise generator; writes a pointer trace | runs; selftest: 0.34 ms/frame, 100% of frames inside the shape |
+| `frame_diff.py` | Frame-differencing solver for the pursuit stream: own noise generator (`--selftest`) or the live stream (`--ws … --nonce …`, contracts §3 v2: stops at the end message, uses its path to measure accuracy and write a trace) | runs; selftest 0.34 ms/frame, 100% of frames inside the shape; live mode tested against a mock of §3 |
+| `test_frame_diff.py` | Frame decoding (header, bit order, size check), solver accuracy, nonce in the URL: `.venv/bin/python test_frame_diff.py` | 4 checks pass |
 | `score_pursuit.mjs` | Scores any pursuit trace with the real `pursuit.js` | runs |
 | `server_score.py` | Runs feature objects through the server's real scoring rules (net signal per test) | runs |
 | `smart_bot.py` | Playwright, naive or humanized (curves, typing, delayed + noisy pursuit) | written; needs Playwright + Chromium |
@@ -32,6 +33,7 @@ python3 -m http.server 8080      # from the repo root
 
 ```
 .venv/bin/python frame_diff.py --selftest --out /tmp/fd.json --cursor humanized
+.venv/bin/python frame_diff.py --ws wss://<server>/sessions/<id>/pursuit --nonce <nonce> --out /tmp/live.json --cursor humanized
 node score_pursuit.mjs /tmp/fd.json
 
 .venv/bin/python smart_bot.py --mode naive
