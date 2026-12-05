@@ -25,7 +25,8 @@ describe("createSession without a server URL", () => {
     const s = await createSession(body);
     expect(s.plan.map((p) => p.test)).toEqual(["pursuit", "light_move"]);
     expect(s.plan[0].params).toEqual({ duration_ms: 10000 });
-    expect(s.traps).toEqual([]);
+    // Mock traps carry the canary only inside their text, never as a separate field (contracts §5).
+    expect(s.traps.every((t) => !("canary" in t))).toBe(true);
   });
 
   it("laptop gets pursuit, hand over face and mirror hand", async () => {

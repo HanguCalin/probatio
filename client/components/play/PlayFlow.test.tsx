@@ -48,7 +48,7 @@ describe("PlayFlow", () => {
   it("asks for a session with the detected device and leaves focus alone on first load", async () => {
     render(<PlayFlow />);
     expect(await startBtn()).toBeTruthy();
-    expect(api.createSession).toHaveBeenCalledWith({ trigger: "login", risk: "low", device: "laptop" });
+    expect(api.createSession).toHaveBeenCalledWith({ trigger: "login", risk: "low", device: "laptop", actor: "human" });
     expect(document.activeElement).toBe(document.body);
   });
 

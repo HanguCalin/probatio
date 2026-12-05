@@ -1,8 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { createSession } from "@/lib/api/client";
-import type { CreateSessionBody, Device, Session, TestId } from "@/lib/api/types";
+import { TEST_COMPONENTS } from "@/components/tests/registry";
+import type { TestProps, TestResult } from "@/components/tests/types";
+import { ResultScreen } from "@/components/result/ResultScreen";
+import { createSession, isMock, postResults } from "@/lib/api/client";
+import { setMockOnly } from "@/lib/api/mock";
+import { isTestId } from "@/lib/api/plans";
+import type { Actor, CreateSessionBody, Device, PlanItem, Session, TestId } from "@/lib/api/types";
 import { hasAsked, nextOpen, outcomeOf, type FlowState, type Need, type Outcome } from "@/lib/flow";
 import { cameraUnavailableReason, detectDevice, requestCamera, requestMotion, type Access } from "@/lib/permissions";
 import { Pictogram, type PictogramName } from "./Pictogram";
@@ -10,7 +15,17 @@ import { Pictogram, type PictogramName } from "./Pictogram";
 /** The server expires sessions after 15 min (server/config.py); renew one older than this on Start. */
 const SESSION_MAX_AGE_MS = 10 * 60 * 1000;
 
-const sessionBody = (device: Device): CreateSessionBody => ({ trigger: "login", risk: "low", device });
+const ACTORS: readonly Actor[] = ["human", "browser_use", "smart_bot", "replay"];
+
+/** `/play?actor=` (contracts §7, default human) and the dev-only `?only=<test_id>` (mock server only). */
+function readUrl(): { actor: Actor; only: TestId | null } {
+  const q = new URLSearchParams(window.location.search);
+  const a = q.get("actor");
+  const only = q.get("only");
+  return { actor: ACTORS.includes(a as Actor) ? (a as Actor) : "human", only: isTestId(only) ? only : null };
+}
+
+const sessionBody = (device: Device): CreateSessionBody => ({ trigger: "login", risk: "low", device, actor: readUrl().actor });
 
 type Gate = {
   name: string;
@@ -65,12 +80,25 @@ export function PlayFlow() {
   const [motion, setMotion] = useState<Access>("idle");
   const [outcomes, setOutcomes] = useState<Record<number, Outcome>>({});
   const [run, setRun] = useState(0);
+  const [posting, setPosting] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReducedMotion(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
 
   // Created on load because the gate list shows the server's plan before the tap.
   // `cancelled` drops a stale answer (StrictMode's double run in dev, or a restart mid-request).
   useEffect(() => {
     let cancelled = false;
     const d = detectDevice();
+    const { only } = readUrl();
+    if (only && isMock()) setMockOnly(only);
     createSession(sessionBody(d))
       .then((s) => {
         if (cancelled) return;
@@ -184,6 +212,24 @@ export function PlayFlow() {
     setStep(nextIndex);
   }
 
+  const item: PlanItem | null = step > 0 && step <= session.plan.length ? session.plan[step - 1] : null;
+
+  // A test hands back its features: post them, then move on. A failed post (network, 410) counts as
+  // skipped: the server routes the test to the fallback floor, never a block (contracts §1).
+  async function complete(test: TestId, r: TestResult) {
+    if (!session || posting) return;
+    setPosting(true);
+    try {
+      await postResults(session, test, r.features, r.client_duration_ms);
+      advance("cleared");
+    } catch (err) {
+      console.error(err);
+      advance("skipped");
+    } finally {
+      setPosting(false);
+    }
+  }
+
 
   const status = done
     ? `All ${total} gates done`
@@ -207,20 +253,26 @@ export function PlayFlow() {
         {/* Mounted before the answer arrives, so screen readers announce the camera and motion result. */}
         {step === 0 && <div role="status">{asked && <AccessResult device={device} camera={camera} motion={motion} />}</div>}
 
-        {step > 0 && current && (
+        {step > 0 && current && item && (
           <>
             <p className="mt-5 max-w-[40ch] text-[17px] leading-relaxed">{current.what}</p>
-            <p className="mt-4 border-2 border-graphite bg-panel px-4 py-3 text-[15px] leading-snug">
-              This test is still being built. Skip it for now to see the next gate.
-            </p>
+            {posting ? (
+              <p className="mt-4 text-[17px]" role="status">Saving…</p>
+            ) : (
+              <TestSlot
+                key={`${session.session_id}:${step}`}
+                item={item}
+                session={session}
+                device={device}
+                reducedMotion={reducedMotion}
+                onComplete={(r) => complete(item.test, r)}
+                onSkip={() => advance("skipped")}
+              />
+            )}
           </>
         )}
 
-        {done && (
-          <p data-testid="result-card" className="mt-5 max-w-[40ch] text-[17px] leading-relaxed">
-            That was every gate. Your score and radar arrive here in the next build.
-          </p>
-        )}
+        {done && <ResultScreen key={session.session_id} session={session} />}
 
         <GateList gates={gates} step={step} outcomeOf={(i) => outcomeOf(flow, i)} />
 
@@ -262,16 +314,20 @@ export function PlayFlow() {
             </PrimaryButton>
           )}
 
-          {step > 0 && !done && (
-            <PrimaryButton testId="test-next-btn" onClick={() => advance("skipped")}>
-              Skip for now
-            </PrimaryButton>
-          )}
-
           {done && <PrimaryButton onClick={retry}>Run the check again</PrimaryButton>}
         </div>
       </div>
     </Shell>
+  );
+}
+
+/** Renders the registry component for one plan item (the props are typed per test). */
+function TestSlot({ item, ...rest }: { item: PlanItem } & Omit<TestProps, "params">) {
+  const Test = TEST_COMPONENTS[item.test] as React.ComponentType<TestProps>;
+  return (
+    <div className="mt-4">
+      <Test params={item.params as TestProps["params"]} {...rest} />
+    </div>
   );
 }
 
