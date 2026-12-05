@@ -121,10 +121,27 @@ export async function createSession(body: CreateSessionBody): Promise<Session> {
 
 /** So a newer server can't crash the page. */
 function knownTestsOnly(s: Session): Session {
-  if (!s || !Array.isArray(s.plan)) throw new Error("POST /sessions: response has no plan");
+  if (!s || !Array.isArray(s.plan)) throw new Error("session response has no plan");
   const plan = s.plan.filter((p) => KNOWN_TESTS.has(p?.test));
-  if (plan.length < s.plan.length) console.warn("POST /sessions: skipped unknown tests in the plan");
+  if (plan.length < s.plan.length) console.warn("skipped unknown tests in the plan");
   return { ...s, plan, traps: Array.isArray(s.traps) ? s.traps : [] };
+}
+
+export type JoinResult = { kind: "open"; session: Session } | { kind: "finished" } | { kind: "expired" };
+
+/**
+ * The bank phone side (contracts §6 step 4): load an existing session from `/play?session=&nonce=`.
+ * GET /sessions/{id} carries its plan and traps while it is open. Throws on 403/404 or an open
+ * session without a plan (a server older than the join change).
+ */
+export async function joinSession(ref: SessionRef): Promise<JoinResult> {
+  const st = await getSessionStatus(ref);
+  if (st.status === "finished" || st.status === "expired") return { kind: st.status };
+  if (!Array.isArray(st.plan)) throw new Error(`GET /sessions/{id}: status "${st.status}" without a plan`);
+  return {
+    kind: "open",
+    session: knownTestsOnly({ session_id: ref.session_id, nonce: ref.nonce, plan: st.plan, traps: st.traps ?? [] }),
+  };
 }
 
 /** GET /sessions/{id}?nonce= (the bank laptop polls this). Never 410: expiry is in `status`. */

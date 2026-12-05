@@ -238,3 +238,69 @@ describe("warmUp", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 });
+
+describe("joinSession (bank phone, contracts §6 step 4)", () => {
+  const ref = { session_id: "b 1", nonce: "n/1" };
+  const plan = [
+    { test: "pursuit", params: { duration_ms: 10000 } },
+    { test: "future_test", params: {} },
+  ];
+  const traps = [{ id: "ref_prefix", type: "reference_code", text: "x", placement: ["hidden_dom"] }];
+
+  async function withServer(answer: unknown) {
+    const fetch = vi.fn(async () => new Response(JSON.stringify(answer), { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+    const c = await load({ url: "https://api.example.test" });
+    return { c, fetch };
+  }
+
+  it("open: builds the session from GET /sessions/{id}, keeps the nonce, drops unknown tests", async () => {
+    const { c, fetch } = await withServer({ status: "open", plan, traps });
+    const r = await c.joinSession(ref);
+    expect((fetch.mock.calls[0] as unknown as [string])[0]).toBe("https://api.example.test/sessions/b%201?nonce=n%2F1");
+    expect(r).toEqual({ kind: "open", session: { session_id: "b 1", nonce: "n/1", plan: [plan[0]], traps } });
+  });
+
+  it("open without traps: an empty trap list", async () => {
+    const { c } = await withServer({ status: "open", plan: [plan[0]] });
+    const r = await c.joinSession(ref);
+    expect(r.kind === "open" && r.session.traps).toEqual([]);
+  });
+
+  it("finished and expired come back as such, without a session", async () => {
+    expect(await (await withServer({ status: "finished", humanness: 0.9, decision: "pass" })).c.joinSession(ref)).toEqual({ kind: "finished" });
+    expect(await (await withServer({ status: "expired" })).c.joinSession(ref)).toEqual({ kind: "expired" });
+  });
+
+  it("a wrong nonce or unknown session rejects with an ApiError carrying the status", async () => {
+    for (const status of [403, 404]) {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status })));
+      const c = await load({ url: "https://api.example.test" });
+      const err = await c.joinSession(ref).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(c.ApiError);
+      expect((err as InstanceType<typeof c.ApiError>).status).toBe(status);
+    }
+  });
+
+  it("an open session without a plan (server older than the join change) throws", async () => {
+    const { c } = await withServer({ status: "open" });
+    await expect(c.joinSession(ref)).rejects.toThrow(/without a plan/);
+  });
+
+  it("mock: an unknown session is made up as a phone session with plan and traps; finished hides them", async () => {
+    const c = await load({});
+    const r = await c.joinSession({ session_id: "from-qr", nonce: "nq" });
+    expect(r.kind).toBe("open");
+    if (r.kind !== "open") return;
+    expect(r.session.plan.map((p) => p.test)).toEqual(["pursuit", "light_move"]);
+    expect(r.session.traps.length).toBeGreaterThan(0);
+    expect(r.session.nonce).toBe("nq");
+    await c.postSignals(r.session, {} as never, {});
+    await c.finishSession(r.session);
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const st = await c.getSessionStatus(r.session);
+    expect(st.status).toBe("finished");
+    expect(st.plan).toBeUndefined();
+    expect(await c.joinSession(r.session)).toEqual({ kind: "finished" });
+  });
+});

@@ -15,6 +15,7 @@ class FakeApiError extends Error {
 }
 const api = vi.hoisted(() => ({
   createSession: vi.fn(),
+  joinSession: vi.fn(),
   postResults: vi.fn(),
   postSignals: vi.fn(),
   finishSession: vi.fn(),
@@ -32,10 +33,11 @@ const passive = vi.hoisted(() => ({
   trapFields: vi.fn(() => ({})),
 }));
 vi.mock("@/lib/passive", () => passive);
+const perms = vi.hoisted(() => ({ requestMotion: vi.fn(() => Promise.resolve("unavailable")) }));
 vi.mock("@/lib/permissions", () => ({
   detectDevice: () => "laptop",
   requestCamera: () => Promise.resolve("granted"),
-  requestMotion: () => Promise.resolve("unavailable"),
+  requestMotion: perms.requestMotion,
   cameraUnavailableReason: () => "no_camera",
   openedCameraLabel: () => undefined,
 }));
@@ -224,5 +226,219 @@ describe("PlayFlow result: passkey step-up updates the card", () => {
     fireEvent.click(screen.getByTestId("passkey-btn"));
     await waitFor(() => expect(card.textContent).toContain("You're through"));
     expect(card.textContent).toContain("93% human");
+  });
+});
+
+describe("PlayFlow: bank phone join (/play?session=&nonce=, contracts §6 step 4)", () => {
+  const b: Session = { session_id: "B", nonce: "nb", plan: [{ test: "pursuit", params: { duration_ms: 10000 } }], traps: [] };
+
+  async function joinAndFinishTests() {
+    window.history.replaceState(null, "", "/play?session=B&nonce=nb");
+    api.joinSession.mockResolvedValue({ kind: "open", session: b });
+    await toFirstTest();
+    fireEvent.click(screen.getByText("stub-complete"));
+  }
+
+  it("runs session B (no new session), then /signals → passkey sign-in → /finish, with payment wording", async () => {
+    const pk = await import("@/lib/passkey");
+    vi.spyOn(pk, "passkeysSupported").mockReturnValue(true);
+    const auth = vi.spyOn(pk, "runPasskey").mockResolvedValue({ ok: true, credential_id: "c1" });
+    await joinAndFinishTests();
+    expect(api.joinSession).toHaveBeenCalledWith({ session_id: "B", nonce: "nb" });
+    expect(api.createSession).not.toHaveBeenCalled();
+    expect(api.postResults).toHaveBeenCalledWith(b, "pursuit", GOOD, 10000);
+
+    fireEvent.click(await screen.findByTestId("passkey-btn"));
+    const card = await screen.findByTestId("result-card");
+    expect(auth).toHaveBeenCalledWith("auth", b);
+    expect(api.postSignals.mock.invocationCallOrder[0]).toBeLessThan(auth.mock.invocationCallOrder[0]);
+    expect(auth.mock.invocationCallOrder[0]).toBeLessThan(api.finishSession.mock.invocationCallOrder[0]);
+    expect(api.finishSession).toHaveBeenCalledTimes(1);
+    expect(card.textContent).toContain("Payment confirmed");
+    expect(screen.queryByText("Run the check again")).toBeNull();
+  });
+
+  it("no /finish before the sign-in; 'Continue without a passkey' finishes, and a step-up offers the sign-in again", async () => {
+    const pk = await import("@/lib/passkey");
+    vi.spyOn(pk, "passkeysSupported").mockReturnValue(true);
+    api.finishSession.mockResolvedValue({ ...finish, decision: "step_up", humanness: 0.6 });
+    await joinAndFinishTests();
+    await screen.findByTestId("passkey-btn");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(api.finishSession).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Continue without a passkey"));
+    const card = await screen.findByTestId("result-card");
+    expect(card.textContent).toContain("One more step needed");
+    expect(screen.getByTestId("passkey-btn").textContent).toContain("Confirm with passkey");
+  });
+
+  it("a cancelled sign-in stays on the confirm step with a retry; nothing finished yet", async () => {
+    const pk = await import("@/lib/passkey");
+    vi.spyOn(pk, "passkeysSupported").mockReturnValue(true);
+    vi.spyOn(pk, "runPasskey").mockRejectedValue(new Error("NotAllowedError"));
+    await joinAndFinishTests();
+    fireEvent.click(await screen.findByTestId("passkey-btn"));
+    expect(await screen.findByText("Try the passkey again")).toBeTruthy();
+    expect(api.finishSession).not.toHaveBeenCalled();
+  });
+
+  it("a signed-in step-up says so instead of asking for the passkey again", async () => {
+    const pk = await import("@/lib/passkey");
+    vi.spyOn(pk, "passkeysSupported").mockReturnValue(true);
+    vi.spyOn(pk, "runPasskey").mockResolvedValue({ ok: true, credential_id: "c1" });
+    api.finishSession.mockResolvedValue({ ...finish, decision: "step_up", humanness: 0.6 });
+    await joinAndFinishTests();
+    fireEvent.click(await screen.findByTestId("passkey-btn"));
+    await screen.findByTestId("result-card");
+    expect(screen.getByText(/Passkey confirmed/)).toBeTruthy();
+    expect(screen.queryByTestId("passkey-btn")).toBeNull();
+  });
+
+  it("without passkey support it finishes straight away", async () => {
+    const pk = await import("@/lib/passkey");
+    vi.spyOn(pk, "passkeysSupported").mockReturnValue(false);
+    await joinAndFinishTests();
+    await screen.findByTestId("result-card");
+    expect(api.finishSession).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["finished", "This payment check is already done"],
+    ["expired", "This payment check timed out"],
+  ] as const)("a %s session B shows its own screen, with no new session and no restart button", async (kind, title) => {
+    window.history.replaceState(null, "", "/play?session=B&nonce=nb");
+    api.joinSession.mockResolvedValue({ kind });
+    render(<PlayFlow />);
+    expect(await screen.findByText(title)).toBeTruthy();
+    expect(api.createSession).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it.each([403, 404])("a bad link (%i) says to scan the new code, with no retry", async (status) => {
+    window.history.replaceState(null, "", "/play?session=B&nonce=wrong");
+    api.joinSession.mockRejectedValue(new FakeApiError(status));
+    render(<PlayFlow />);
+    expect(await screen.findByText("This code doesn't work")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(api.createSession).not.toHaveBeenCalled();
+  });
+
+  it("a network failure on join keeps Try again, which loads B again", async () => {
+    window.history.replaceState(null, "", "/play?session=B&nonce=nb");
+    api.joinSession.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ kind: "open", session: b });
+    render(<PlayFlow />);
+    fireEvent.click(await screen.findByText("Try again"));
+    await screen.findByTestId("start-btn");
+    expect(api.joinSession).toHaveBeenCalledTimes(2);
+    expect(api.createSession).not.toHaveBeenCalled();
+  });
+
+  it("a failed first /finish offers Try again (no restart on the bank phone), and the retry finishes", async () => {
+    const pk = await import("@/lib/passkey");
+    vi.spyOn(pk, "passkeysSupported").mockReturnValue(true);
+    api.finishSession.mockRejectedValueOnce(new Error("offline")).mockResolvedValue(finish);
+    await joinAndFinishTests();
+    fireEvent.click(await screen.findByText("Continue without a passkey"));
+    fireEvent.click(await screen.findByText("Try again"));
+    const card = await screen.findByTestId("result-card");
+    expect(card.textContent).toContain("Payment confirmed");
+    expect(api.finishSession).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["/results", () => api.postResults.mockRejectedValue(new FakeApiError(410))],
+    ["/finish", () => api.finishSession.mockRejectedValue(new FakeApiError(410))],
+  ])("410 on %s → the payment-timed-out screen, with no restart button", async (_route, setup) => {
+    const pk = await import("@/lib/passkey");
+    vi.spyOn(pk, "passkeysSupported").mockReturnValue(false);
+    setup();
+    await joinAndFinishTests();
+    expect(await screen.findByText("This payment check timed out")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("410 from the passkey sign-in → the payment-timed-out screen", async () => {
+    const pk = await import("@/lib/passkey");
+    vi.spyOn(pk, "passkeysSupported").mockReturnValue(true);
+    vi.spyOn(pk, "runPasskey").mockRejectedValue(new FakeApiError(410));
+    await joinAndFinishTests();
+    fireEvent.click(await screen.findByTestId("passkey-btn"));
+    expect(await screen.findByText("This payment check timed out")).toBeTruthy();
+  });
+
+  it("B is never swapped for a new session, even when the page is older than the renewal age", async () => {
+    window.history.replaceState(null, "", "/play?session=B&nonce=nb");
+    api.joinSession.mockResolvedValue({ kind: "open", session: b });
+    const now = vi.spyOn(Date, "now");
+    now.mockReturnValue(1_000_000);
+    render(<PlayFlow />);
+    fireEvent.click(await screen.findByTestId("start-btn"));
+    now.mockReturnValue(1_000_000 + 11 * 60 * 1000);
+    fireEvent.click(await screen.findByTestId("sensors-allow-btn"));
+    await screen.findByTestId("test-next-btn");
+    expect(api.createSession).not.toHaveBeenCalled();
+  });
+
+  it("B runs as a phone session (motion asked) even when the device check says laptop", async () => {
+    perms.requestMotion.mockClear();
+    window.history.replaceState(null, "", "/play?session=B&nonce=nb");
+    api.joinSession.mockResolvedValue({ kind: "open", session: b });
+    render(<PlayFlow />);
+    fireEvent.click(await screen.findByTestId("start-btn"));
+    fireEvent.click(await screen.findByTestId("sensors-allow-btn"));
+    await screen.findByTestId("test-next-btn");
+    expect(perms.requestMotion).toHaveBeenCalledTimes(1);
+  });
+
+  it("B's own traps are rendered on the phone", async () => {
+    window.history.replaceState(null, "", "/play?session=B&nonce=nb");
+    const withTraps: Session = {
+      ...b,
+      traps: [{ id: "ref_prefix", type: "reference_code", text: "References start with RX-B7B7.", placement: ["hidden_dom"] }],
+    };
+    api.joinSession.mockResolvedValue({ kind: "open", session: withTraps });
+    render(<PlayFlow />);
+    await screen.findByTestId("start-btn");
+    expect(document.body.textContent).toContain("References start with RX-B7B7.");
+  });
+
+  it("sign-in, then a failed /finish, then Try again: finishes once more without asking for the passkey again", async () => {
+    const pk = await import("@/lib/passkey");
+    vi.spyOn(pk, "passkeysSupported").mockReturnValue(true);
+    const auth = vi.spyOn(pk, "runPasskey").mockResolvedValue({ ok: true, credential_id: "c1" });
+    api.finishSession.mockRejectedValueOnce(new Error("offline")).mockResolvedValue(finish);
+    await joinAndFinishTests();
+    fireEvent.click(await screen.findByTestId("passkey-btn"));
+    fireEvent.click(await screen.findByText("Try again"));
+    const card = await screen.findByTestId("result-card");
+    expect(card.textContent).toContain("Payment confirmed");
+    expect(auth).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("passkey-btn")).toBeNull();
+  });
+
+  it("the confirm step takes focus, and the done screen has no empty action bar", async () => {
+    const pk = await import("@/lib/passkey");
+    vi.spyOn(pk, "passkeysSupported").mockReturnValue(true);
+    await joinAndFinishTests();
+    const btn = await screen.findByTestId("passkey-btn");
+    await waitFor(() => expect(document.activeElement).toBe(btn));
+    expect(document.querySelector(".sticky")).toBeNull();
+  });
+
+  it("no passkey support on the bank phone: a step-up says what happens next", async () => {
+    const pk = await import("@/lib/passkey");
+    vi.spyOn(pk, "passkeysSupported").mockReturnValue(false);
+    api.finishSession.mockResolvedValue({ ...finish, decision: "step_up", humanness: 0.6 });
+    await joinAndFinishTests();
+    const card = await screen.findByTestId("result-card");
+    expect(card.textContent).toContain("The laptop shows what happens next");
+  });
+
+  it("only one of session/nonce: a normal new session", async () => {
+    window.history.replaceState(null, "", "/play?session=B");
+    render(<PlayFlow />);
+    await screen.findByTestId("start-btn");
+    expect(api.joinSession).not.toHaveBeenCalled();
+    expect(api.createSession).toHaveBeenCalledTimes(1);
   });
 });
