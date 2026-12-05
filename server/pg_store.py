@@ -38,6 +38,11 @@ class PgStore:
     def close(self) -> None:
         self.pool.close()
 
+    def ping(self, timeout: float = 10.0) -> None:
+        """One round trip. Also wakes a suspended Neon compute."""
+        with self.pool.connection(timeout=timeout) as conn:
+            conn.execute("SELECT 1")
+
     # --- sessions -----------------------------------------------------------
 
     def create_session(self, rec: SessionRecord) -> None:

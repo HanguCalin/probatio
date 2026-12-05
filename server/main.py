@@ -7,7 +7,7 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -35,6 +35,13 @@ def make_store(cfg: Settings) -> Store:
     return MemoryStore()
 
 
+def ping_database(store: Store) -> None:
+    try:
+        store.ping()
+    except Exception as exc:  # never raise from a background task; don't log the message here (it can name the host)
+        log.warning("database ping failed: %s", type(exc).__name__)
+
+
 def create_app(cfg: Settings | None = None, store: Store | None = None) -> FastAPI:
     cfg = cfg or get_settings()
 
@@ -60,7 +67,10 @@ def create_app(cfg: Settings | None = None, store: Store | None = None) -> FastA
         return JSONResponse({"detail": detail}, status_code=422)
 
     @app.get("/health", response_model=Health, tags=["meta"])
-    def health() -> Health:
+    def health(background: BackgroundTasks, store: Store = Depends(get_store)) -> Health:
+        # Also the warm-up call (Render's free plan sleeps, Neon suspends): the database ping runs after the
+        # response is sent, so a slow or unreachable database never fails Render's health check.
+        background.add_task(ping_database, store)
         return Health()
 
     @app.post("/sessions", response_model=CreateSessionResponse, response_model_exclude_none=True, tags=["sessions"])

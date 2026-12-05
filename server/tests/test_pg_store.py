@@ -33,6 +33,17 @@ def pg_client(pg_url):
         yield c
 
 
+def test_health_pings_postgres(pg_url, pg_client, caplog):
+    from pg_store import PgStore
+    assert pg_client.get("/health").json() == {"ok": True}
+    assert "database ping failed" not in caplog.text
+    store = PgStore(pg_url)
+    try:
+        store.ping()
+    finally:
+        store.close()
+
+
 def test_full_flow_on_postgres(pg_client):
     human = play(pg_client, new_session(pg_client, actor="human"), HUMAN, HUMAN_PASSIVE)
     bot = play(pg_client, new_session(pg_client, actor="smart_bot"), BOT, BOT_PASSIVE)
