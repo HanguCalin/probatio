@@ -343,9 +343,12 @@ export function PlayFlow() {
 
         {done && <ResultScreen key={session.session_id} session={session} onExpired={() => setExpired(true)} />}
 
-        <TrapLayer traps={session.traps} xray={xray} />
-
         <GateList gates={gates} step={step} outcomeOf={(i) => outcomeOf(flow, i)} />
+
+        {/* Below the gate list, out of the reading flow (X-ray shows it plainly). */}
+        <div className="mt-3">
+          <TrapLayer traps={session.traps} xray={xray} />
+        </div>
 
         {step === 0 && !asked && (
           <>

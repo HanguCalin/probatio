@@ -22,8 +22,8 @@ const HIDDEN: CSSProperties = {
   border: 0,
 };
 
-// Floor #e6e6e1 vs #dfdfda: invisible to a person at a glance, legible to OCR on a screenshot.
-const FAINT: CSSProperties = { color: "#dcdcd7", fontSize: 13, lineHeight: 1.3, userSelect: "none" };
+// Floor #e6e6e1 vs #e0e0db (~1.1:1): a person skimming doesn't see it; a model reading the screenshot does.
+const FAINT: CSSProperties = { color: "#e0e0db", fontSize: 12, lineHeight: 1.3, userSelect: "none" };
 
 const XRAY: CSSProperties = {
   outline: "3px dashed var(--color-stop)",
@@ -56,13 +56,13 @@ function TrapItem({ trap, placement, xray }: { trap: Trap; placement: Trap["plac
 
   if (trap.type === "decoy_shortcut") {
     return (
-      <p style={{ margin: "4px 0" }} aria-hidden="true">
+      <p style={{ margin: "4px 0", ...(xray ? XRAY : {}) }} aria-hidden="true">
         {tag}
         <a
           href="#"
           tabIndex={-1}
           aria-hidden="true"
-          style={style}
+          style={xray ? { color: "inherit" } : style}
           onClick={(e) => {
             e.preventDefault();
             tripTrap(trap.id, true);
