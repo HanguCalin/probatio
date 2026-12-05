@@ -118,7 +118,31 @@ describe("BankScene", () => {
     const calls = api.getSessionStatus.mock.calls.length;
     await act(async () => vi.advanceTimersByTime(5000));
     expect(api.getSessionStatus.mock.calls.length).toBe(calls);
-    expect(screen.queryByRole("button", { name: "Start again" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Start again" })).toBeNull(); // the payment went through
+    expect(screen.getByRole("button", { name: "New payment" })).toBeTruthy();
+  });
+
+  it("stops when B expires and offers Start again; Cancel is there while waiting", async () => {
+    await startAndFill();
+    fireEvent.click(screen.getByTestId("submit-btn"));
+    await flush();
+    expect(screen.getByRole("button", { name: "Cancel and start again" })).toBeTruthy();
+    api.getSessionStatus.mockResolvedValue({ status: "expired" });
+    await act(async () => vi.advanceTimersByTime(1000));
+    expect(screen.getByText(/confirmation timed out/)).toBeTruthy();
+    const calls = api.getSessionStatus.mock.calls.length;
+    await act(async () => vi.advanceTimersByTime(5000));
+    expect(api.getSessionStatus.mock.calls.length).toBe(calls);
+    expect(screen.getByRole("button", { name: "Start again" })).toBeTruthy();
+  });
+
+  it("sets the scene up again on a 410 from /finish too", async () => {
+    await startAndFill();
+    api.finishSession.mockRejectedValueOnce(new api.ApiError(410));
+    fireEvent.click(screen.getByTestId("submit-btn"));
+    await flush();
+    expect(api.createSession).toHaveBeenCalledTimes(4);
+    expect(screen.getByText(/timed out, so it was set up again/)).toBeTruthy();
   });
 
   it("stops on escalate and offers Start again, which sets up a new scene", async () => {

@@ -8,7 +8,7 @@ import {
   polar,
   radarPoints,
   scoreToRadius,
-} from "./radar";
+} from "./radarGeometry";
 
 /** Fill of the value shape. `sign` and `panel` sit on graphite; `graphite` sits on floor or panel. */
 export type RadarTone = "sign" | "panel" | "graphite";
@@ -85,6 +85,8 @@ export function Radar({
           </clipPath>
         </defs>
         <polygon points={shape} fill={FILL[tone]} stroke={FILL[tone]} strokeWidth={2} strokeLinejoin="round" />
+        {/* The middle (inside the −2 ring) is always filled, so the % has a ground even for an all −2 shape. */}
+        {pct !== null && <circle cx={cx} cy={cy} r={scoreToRadius(-2, r)} fill={FILL[tone]} />}
         {[-2, -1, 1, 2].map((v) => (
           <polygon key={v} points={ring(v)} fill="none" stroke="var(--color-rule)" strokeWidth={1} />
         ))}
@@ -120,7 +122,7 @@ export function Radar({
             textAnchor="middle"
             dominantBaseline="central"
             fill={ON_FILL[tone]}
-            fontSize={size * 0.13}
+            fontSize={size * 0.09}
             fontWeight={800}
             style={{ fontVariantNumeric: "tabular-nums" }}
           >

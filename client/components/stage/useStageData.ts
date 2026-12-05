@@ -6,7 +6,7 @@ import type { LeaderboardEntry, StageSession } from "@/lib/api/types";
 
 export const STAGE_POLL_MS = 3000;
 
-export type StageData = { sessions: StageSession[]; leaderboard: LeaderboardEntry[]; at: number };
+export type StageData = { sessions: StageSession[]; leaderboard: LeaderboardEntry[] };
 
 /**
  * GET /stage + GET /leaderboard every `intervalMs` while the tab is visible. A failed poll keeps the
@@ -31,7 +31,6 @@ export function useStageData(intervalMs = STAGE_POLL_MS): { data: StageData | nu
         setData({
           sessions: Array.isArray(stage?.sessions) ? stage.sessions : [],
           leaderboard: Array.isArray(leaderboard) ? leaderboard : [],
-          at: Date.now(),
         });
         setReconnecting(false);
       } catch (err) {

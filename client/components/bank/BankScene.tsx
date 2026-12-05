@@ -216,11 +216,16 @@ export function BankScene() {
               outcome={customer.outcome}
               reconnecting={customer.reconnecting}
             />
-            {done && (
-              <div className="mt-6">
+            {/* Not sent (contracts §6): start again. Sent: a new payment. Still waiting: the operator can give up early. */}
+            <div className="mt-6">
+              {!done ? (
+                <SecondaryButton onClick={() => void startScene()}>Cancel and start again</SecondaryButton>
+              ) : customer.outcome === "pass" ? (
+                <PrimaryButton onClick={() => void startScene()}>New payment</PrimaryButton>
+              ) : (
                 <PrimaryButton onClick={() => void startScene()}>Start again</PrimaryButton>
-              </div>
-            )}
+              )}
+            </div>
           </>
         )}
       </div>
@@ -429,6 +434,18 @@ function PrimaryButton({
     >
       <span>{children}</span>
       <Pictogram name="arrow" size={28} className="shrink-0 text-sign" />
+    </button>
+  );
+}
+
+function SecondaryButton({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="min-h-14 w-full rounded-[10px] border-2 border-graphite px-6 py-2.5 text-[18px] leading-tight font-semibold transition-colors duration-150 hover:bg-panel"
+    >
+      {children}
     </button>
   );
 }

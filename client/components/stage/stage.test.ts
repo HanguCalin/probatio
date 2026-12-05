@@ -16,7 +16,7 @@ import {
   INNER_SHARE,
   radarPoints,
   scoreToRadius,
-} from "./radar";
+} from "./radarGeometry";
 
 const row = (
   nickname: string,

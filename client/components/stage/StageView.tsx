@@ -16,7 +16,7 @@ import {
 } from "./aggregate";
 import { QrCode } from "./QrCode";
 import { Radar } from "./Radar";
-import { FAMILY_LABELS, formatScore } from "./radar";
+import { FAMILY_LABELS, formatScore } from "./radarGeometry";
 import { useStageData } from "./useStageData";
 
 const DECISION_LABELS: Record<Decision, string> = {
@@ -233,7 +233,7 @@ function FalsePositives({ sessions }: { sessions: StageSession[] }) {
       </span>
       <span className="text-[21px] leading-snug">
         {fp.humans === 1 ? "person" : "people"} didn&apos;t pass straight away
-        <span className="font-extrabold tabular-nums"> ({formatPercent(fp.share)})</span>: a step-up, never a block.
+        <span className="font-extrabold tabular-nums"> ({formatPercent(fp.share)})</span>: a second check, never a block.
       </span>
     </p>
   );
@@ -241,14 +241,19 @@ function FalsePositives({ sessions }: { sessions: StageSession[] }) {
 
 const LEADER_ROW_PX = 56;
 
-/** How many fixed-height rows fit in the element (null until measured), so no row is cut in half. */
+/**
+ * How many fixed-height rows fit in the element (null until measured), so no row is cut in half.
+ * The measured element must stay mounted (the empty state renders inside it), or the count goes stale.
+ */
 function useRowsThatFit(rowPx: number) {
   const ref = useRef<HTMLDivElement>(null);
   const [rows, setRows] = useState<number | null>(null);
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => setRows(Math.max(1, Math.floor((el.clientHeight - 2) / rowPx))));
+    const ro = new ResizeObserver(() => {
+      if (el.clientHeight > 0) setRows(Math.max(1, Math.floor((el.clientHeight - 2) / rowPx)));
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, [rowPx]);
@@ -257,9 +262,11 @@ function useRowsThatFit(rowPx: number) {
 
 function Leaderboard({ entries, loaded }: { entries: LeaderboardEntry[]; loaded: boolean }) {
   const { ref, rows } = useRowsThatFit(LEADER_ROW_PX);
-  if (loaded && entries.length === 0) return <p className="text-[26px]">Nobody on the board yet.</p>;
   return (
     <div ref={ref} className="h-full">
+    {loaded && entries.length === 0 ? (
+      <p className="text-[26px]">Nobody on the board yet.</p>
+    ) : (
     <ol className="border-t-2 border-graphite">
       {entries.slice(0, rows ?? entries.length).map((e, i) => (
         <li key={`${i}-${e.nickname}`} className="grid h-14 grid-cols-[2.5rem_1fr_auto_4.5rem] items-center gap-3 border-b border-rule">
@@ -272,6 +279,7 @@ function Leaderboard({ entries, loaded }: { entries: LeaderboardEntry[]; loaded:
         </li>
       ))}
     </ol>
+    )}
     </div>
   );
 }
