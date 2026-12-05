@@ -5,5 +5,3 @@ pydantic-settings==2.16.4
 psycopg[binary]==3.3.9
 psycopg-pool==3.3.3
 webauthn==3.0.1
-# FastAPI's TestClient (tests, seed.py, devdb.py); CI installs only this file
-httpx==0.29.0
