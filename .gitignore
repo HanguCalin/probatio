@@ -30,3 +30,6 @@ analysis/data/
 Thumbs.db
 .vscode/
 .idea/
+
+# Personal session handoffs (one per person, never committed)
+handoffs/

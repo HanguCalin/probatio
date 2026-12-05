@@ -1,6 +1,6 @@
-# Probatio: handoff
+# Probatio: decisions
 
-Everything decided so far, why, and what is still open. Read this first; the full plan is in [PROJECT_PLAN.md](PROJECT_PLAN.md) and the per-person checklists in [TASKS.md](TASKS.md).
+Everything decided so far, why, and what is still open. This file changes only when the team makes a decision. Read it first; the full plan is in [PROJECT_PLAN.md](PROJECT_PLAN.md) and the per-person checklists in [TASKS.md](TASKS.md).
 
 *As of 2026-12-05.*
 

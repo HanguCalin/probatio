@@ -8,7 +8,7 @@ A general "are you human?" engine for the Deutsche Bank hackathon "ESTI UMAN? CA
 
 ## Start here
 
-1. [docs/HANDOFF.md](docs/HANDOFF.md): what we decided and why
+1. [docs/DECISIONS.md](docs/DECISIONS.md): what we decided and why
 2. [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md): scope, architecture, test specs, scoring, timeline
 3. [docs/TASKS.md](docs/TASKS.md): your checklist
 4. [contracts/README.md](contracts/README.md): the API, feature and bot contracts we all build against
@@ -29,3 +29,4 @@ A general "are you human?" engine for the Deutsche Bank hackathon "ESTI UMAN? CA
 
 1. Copy `.env.example` to `.env` and fill in the values you were sent privately. Never commit `.env`.
 2. Follow the README in your folder.
+3. Using an AI agent? It follows [AGENTS.md](AGENTS.md). Keep your own session handoff in `handoffs/<name>.md` (git-ignored; template: [docs/HANDOFF_TEMPLATE.md](docs/HANDOFF_TEMPLATE.md)).
