@@ -52,8 +52,8 @@ export function StageView() {
     <main className="flex min-h-dvh flex-col 2xl:h-dvh">
       <header className="border-b-2 border-graphite">
         <div className="flex items-center justify-between gap-6 px-8 py-4">
-          <span className="text-[24px] font-extrabold">Probatio</span>
-          <span className="flex items-center gap-4 text-[20px] font-semibold tabular-nums" role="status">
+          <span className="text-[26px] font-extrabold">Probatio</span>
+          <span className="flex items-center gap-4 text-[21px] font-semibold tabular-nums" role="status">
             {data && reconnecting && <span className="text-muted">Reconnecting…</span>}
             <span>{status}</span>
           </span>
@@ -65,7 +65,7 @@ export function StageView() {
           <span className="on-graphite grid size-18 place-items-center rounded-lg bg-graphite text-sign">
             <RadarPictogram />
           </span>
-          <h1 className="text-[52px] leading-[1.05] font-extrabold">Humans vs bots</h1>
+          <h1 className="text-[48px] leading-[1.05] font-extrabold">Humans vs bots</h1>
           <span className="flex items-center gap-4 text-[28px] font-extrabold">
             Scan to play
             <Pictogram name="arrow" size={44} />
@@ -77,7 +77,7 @@ export function StageView() {
         <div className="flex min-w-0 flex-col 2xl:min-h-0 2xl:overflow-y-auto">
           <Region title="Latest runs">
             {data && sessions.length === 0 ? (
-              <p className="text-[24px]">No finished runs yet. Scan the code to be the first.</p>
+              <p className="text-[26px]">No finished runs yet. Scan the code to be the first.</p>
             ) : (
               <Radars sessions={sessions} />
             )}
@@ -95,10 +95,10 @@ export function StageView() {
               </div>
               <div className="min-w-0">
                 <p className="text-[32px] leading-tight font-extrabold text-sign">Are you human?</p>
-                <p className="mt-2 text-[20px] leading-snug">Scan with your phone camera and take the check.</p>
+                <p className="mt-2 text-[21px] leading-snug">Scan with your phone camera and take the check.</p>
               </div>
             </div>
-            <p className="mt-3 truncate text-[20px] font-semibold tabular-nums">{playUrl.replace(/^https?:\/\//, "")}</p>
+            <p className="mt-3 truncate text-[21px] font-semibold tabular-nums">{playUrl.replace(/^https?:\/\//, "")}</p>
           </div>
           <Region title="Leaderboard" grow>
             <Leaderboard entries={data?.leaderboard ?? []} loaded={!!data} />
@@ -130,7 +130,7 @@ function Region({
   return (
     <section className={`px-8 py-5 ${rule}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        <h2 className="text-[30px] font-extrabold">{title}</h2>
+        <h2 className="text-[28px] font-extrabold">{title}</h2>
         {note && <p className="text-[18px] text-muted">{note}</p>}
       </div>
       <div className={grow ? "mt-4 min-h-0 flex-1" : "mt-4"}>{children}</div>
@@ -183,11 +183,11 @@ const CELL_WORD: Record<CellState, string> = {
 };
 
 function AttackMatrix({ rows, loaded }: { rows: MatrixRow[]; loaded: boolean }) {
-  if (loaded && rows.every((r) => r.count === 0)) return <p className="text-[24px]">No bot runs yet.</p>;
+  if (loaded && rows.every((r) => r.count === 0)) return <p className="text-[26px]">No bot runs yet.</p>;
   return (
     <table className="w-full table-fixed border-collapse text-left">
       <thead>
-        <tr className="border-b-2 border-graphite text-[20px]">
+        <tr className="border-b-2 border-graphite text-[21px]">
           <th scope="col" className="w-[13rem] py-2 pr-3 font-semibold">Bot</th>
           {FAMILIES.map((f) => (
             <th key={f} scope="col" className="px-2 py-2 font-semibold">{FAMILY_LABELS[f]}</th>
@@ -198,7 +198,7 @@ function AttackMatrix({ rows, loaded }: { rows: MatrixRow[]; loaded: boolean }) 
       <tbody>
         {rows.map((r) => (
           <tr key={r.actor} className="border-b border-rule">
-            <th scope="row" className="py-2 pr-3 text-[24px] font-extrabold">{ACTOR_LABELS[r.actor]}</th>
+            <th scope="row" className="py-2 pr-3 text-[26px] font-extrabold">{ACTOR_LABELS[r.actor]}</th>
             {FAMILIES.map((f) => {
               const mean = r.means[f];
               const state = cellState(mean);
@@ -225,13 +225,13 @@ function AttackMatrix({ rows, loaded }: { rows: MatrixRow[]; loaded: boolean }) 
 
 function FalsePositives({ sessions }: { sessions: StageSession[] }) {
   const fp = humanFalsePositives(sessions);
-  if (fp.humans === 0) return <p className="text-[24px]">No human runs yet.</p>;
+  if (fp.humans === 0) return <p className="text-[26px]">No human runs yet.</p>;
   return (
     <p className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-      <span className="text-[40px] leading-none font-extrabold tabular-nums">
+      <span className="text-[36px] leading-none font-extrabold tabular-nums">
         {fp.flagged} of {fp.humans}
       </span>
-      <span className="text-[20px] leading-snug">
+      <span className="text-[21px] leading-snug">
         {fp.humans === 1 ? "person" : "people"} didn&apos;t pass straight away
         <span className="font-extrabold tabular-nums"> ({formatPercent(fp.share)})</span>: a step-up, never a block.
       </span>
@@ -257,16 +257,16 @@ function useRowsThatFit(rowPx: number) {
 
 function Leaderboard({ entries, loaded }: { entries: LeaderboardEntry[]; loaded: boolean }) {
   const { ref, rows } = useRowsThatFit(LEADER_ROW_PX);
-  if (loaded && entries.length === 0) return <p className="text-[24px]">Nobody on the board yet.</p>;
+  if (loaded && entries.length === 0) return <p className="text-[26px]">Nobody on the board yet.</p>;
   return (
     <div ref={ref} className="h-full">
     <ol className="border-t-2 border-graphite">
       {entries.slice(0, rows ?? entries.length).map((e, i) => (
         <li key={`${i}-${e.nickname}`} className="grid h-14 grid-cols-[2.5rem_1fr_auto_4.5rem] items-center gap-3 border-b border-rule">
-          <span className="on-graphite grid size-10 place-items-center rounded-md bg-graphite text-[20px] font-extrabold text-sign tabular-nums">
+          <span className="on-graphite grid size-10 place-items-center rounded-md bg-graphite text-[21px] font-extrabold text-sign tabular-nums">
             {i + 1}
           </span>
-          <span className="truncate text-[22px] font-semibold">{e.nickname}</span>
+          <span className="truncate text-[21px] font-semibold">{e.nickname}</span>
           <ActorBadge actor={e.actor} />
           <span className="text-right text-[26px] font-extrabold tabular-nums">{formatPercent(e.humanness)}</span>
         </li>
