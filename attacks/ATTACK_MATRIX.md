@@ -41,6 +41,22 @@ A test is one signal (its rules summed, clipped to ±2). Positive = looks human.
 
 The frame-differencing solver finds the shape in 0.34 ms per frame, inside the shape on 100% of frames: recognition protects nothing; only *how* the cursor follows does.
 
+## Real app: `/play` end to end (2026-12-06)
+
+`smart_bot.py --url http://localhost:3000/play?actor=smart_bot`: client (`npm run dev`) and server (in-memory store) from main at 31ecca1, low risk, laptop. The bot has no camera: the flow skips Hand Over Face, the bot skips Mirror Hand and plays pursuit with the in-page solver until the pursuit canvas goes away.
+
+| Bot | Runs | Result card | Decision |
+| --- | --- | --- | --- |
+| naive, headless (webdriver on) | 1 | 31% human; webdriver, software renderer; lag 121 ms | ✅ escalated |
+| naive, `--stealth` | 1 | 65% human; lag 51 ms ("not a human reaction lag"), but err_var 0.96 and overshoot 1.8 read as human (noisy in-page solver) | ✅ step-up (passkey, lower limit) |
+| humanized, `--stealth`, follows to the end | 3 | 35%, 35%, 35% human; err_var 0.014–0.115 "too steady", overshoot 0.014–0.02 "too precise"; passive passes | ✅ step-up |
+| humanized, `--stealth`, `--freeze-after 8` / `6` (cursor stops on purpose, ~2–4 s before the end) | 3 | 60%, 35% (freeze at 8 s); **77%** (freeze at 6 s: err_var 0.79 "human range") | ✅ step-up |
+| humanized, `--stealth`, **stopped following before the stream ended** (first version: a fixed 10.5 s from its click, the stream starts later) | 3 | **90%**, 35%, **90%** human: err_var 0.83 / 0.19, overshoot 0.29 / 0.055 | ✅ step-up only because two tests were skipped |
+
+**Weakness found (measured):** stopping early raises the score. A bot that follows to the end scores 35% every time; frozen for the last few seconds it scored 60% and 77% (and the first bot version, which stopped early by accident, 90% twice). The gap between the still cursor and the moving shape pushes `err_var` and `overshoot` into the human range. Deliberately sloppy tracking is a strategy. Proposal for the scoring owner: also require the cursor to be on target for a minimum share of the test (or count a long still stretch as missing data), checked against real human captures first.
+
+**What holds the line is the design rule:** a skipped test routes to the fallback floor (passkey + lower limit), so even the 90% runs never reach `pass`. Next: try Mirror Hand (naive and fake-learner strategies) and the `/bank` form.
+
 ## Other layers
 
 | Attack | Passive layer | Agent traps | Light & Move | Hand Over Face |
@@ -73,4 +89,4 @@ The frame-differencing solver finds the shape in 0.34 ms per frame, inside the s
 | Frame-diff, live | `POST /sessions` on the server, then `frame_diff.py --ws wss://<server>/sessions/<id>/pursuit --nonce <nonce> --out t.json --cursor humanized` (one stream per session) |
 | Server score | `python attacks/server_score.py feats.json` (any `{test, features}` file, or `score_pursuit.mjs` output; needs the server's requirements). `--weights attacks/weights_proposed.json` (first argument) gives the proposed-rules column |
 | Smart bot | `python3 -m http.server 8080` (repo root), then `attacks/.venv/bin/python attacks/smart_bot.py --mode naive\|humanized [--headless] [--stealth] --out run.json` and `server_score.py run.json` |
-| Live bots | `smart_bot.py`, `browser_use_agent.py` against `analysis/capture.html`, then the real app |
+| Live bots | `smart_bot.py`, `browser_use_agent.py` against `analysis/capture.html`, then the real app (`smart_bot.py --url http://localhost:3000/play?actor=smart_bot [--stealth]`) |
