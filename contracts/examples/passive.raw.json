@@ -1,5 +1,5 @@
 {
-  "_note": "Truncated. `inputs` is a proposed addition to the raw format (needed for text_without_keys).",
+  "_note": "Truncated. `inputs` is needed for text_without_keys (DECISIONS #27).",
   "pointer": [
     {
       "t": 500,

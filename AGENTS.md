@@ -53,7 +53,7 @@ Owners fill these in when their folder is set up.
 
 - **Commits:** Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`…). **No AI attribution:** no `Co-Authored-By: Claude …` or other AI trailer, no "Generated with …" line, in commits or PR descriptions.
 - **Branches:** `<name>/<topic>` (e.g. `matei/scoring`). Merge to `main` through a PR; never push to `main` directly.
-- **Code:** TypeScript strict; typed Python (type hints, Pydantic models). Feature modules in `client/lib/features/` are pure functions: no DOM, no network.
+- **Code:** TypeScript strict; typed Python (type hints, Pydantic models). Feature modules in `client/lib/features/` are plain JavaScript (shapes documented in each module's header, DECISIONS #28) and pure functions: no DOM, no network.
 - **Before every commit of implemented work:** tests pass **and** the review loop (§11) is done.
 
 ## 7. Hard rules: privacy and security
