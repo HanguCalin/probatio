@@ -42,13 +42,9 @@ FALLBACK_POOL: list[PoolEntry] = [
     PoolEntry(id="ghost_field", type="ghost_field", text="Confirm reference"),
 ]
 
-# How strongly a tripped trap lowers the trap family. A canary anywhere in the output is -2.
-TRIP_WEIGHTS: dict[str, float] = {
-    "ghost_field": -1.5,
-    "decoy_shortcut": -1.5,
-    "format_rule": -0.5,  # weaker: some people type amounts that way anyway
-}
-CANARY_WEIGHT = -2.0
+# Trap types that count when tripped (reported in trap_fields). Their weights, and the canary's,
+# are in scoring_weights.json.
+TRIP_TYPES: tuple[str, ...] = ("ghost_field", "decoy_shortcut", "format_rule")
 
 
 @lru_cache
@@ -143,4 +139,4 @@ def is_set(value: Any) -> bool:
 
 def tripped_traps(traps: list[TrapConfig], trap_fields: dict[str, Any]) -> list[TrapConfig]:
     """Traps the client reported as used: a filled ghost field, a clicked decoy, a followed rule."""
-    return [t for t in traps if t.type in TRIP_WEIGHTS and is_set(trap_fields.get(t.id))]
+    return [t for t in traps if t.type in TRIP_TYPES and is_set(trap_fields.get(t.id))]

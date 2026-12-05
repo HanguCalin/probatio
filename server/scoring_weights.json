@@ -1,0 +1,42 @@
+{
+  "_help": "Scoring numbers (docs/PROJECT_PLAN.md §6). Edit, then check with: python calibrate.py report --weights scoring_weights.json. Rule kinds: range (human if lo <= value <= hi), min (human if value >= lo), max (human if value <= lo), bad_if_true / good_if_true (JSON booleans). 'good' is added when the value looks human (>= 0), 'bad' when it doesn't (<= 0). The server reads this file at startup. Caps (±2 per signal and family, +3 client total, +1 returning prior) are design rules and stay in scoring.py.",
+  "tests": {
+    "pursuit": {
+      "lag_ms":      { "kind": "range", "lo": 100, "hi": 500, "good": 0.8, "bad": -1.0 },
+      "overshoot":   { "kind": "min", "lo": 0.05, "good": 0.4, "bad": -0.4 },
+      "corrections": { "kind": "min", "lo": 3, "good": 0.4, "bad": -0.4 },
+      "err_var":     { "kind": "min", "lo": 0.1, "good": 0.4, "bad": -0.4 }
+    },
+    "mirror_hand": {
+      "learning_rate": { "kind": "range", "lo": 0.05, "hi": 0.95, "good": 0.8, "bad": -0.8 },
+      "aftereffect":   { "kind": "min", "lo": 0.05, "good": 1.0, "bad": -0.8 }
+    },
+    "light_move": {
+      "color_corr":       { "kind": "min", "lo": 0.5, "good": 0.8, "bad": -0.8 },
+      "color_lag_ms":     { "kind": "range", "lo": 30, "hi": 600, "good": 0.4, "bad": -0.4 },
+      "size_motion_corr": { "kind": "min", "lo": 0.5, "good": 0.8, "bad": -1.0 }
+    },
+    "hand_over_face": {
+      "onset_ms":        { "kind": "range", "lo": 250, "hi": 2500, "good": 0.6, "bad": -0.8 },
+      "gesture_ok":      { "kind": "good_if_true", "good": 0.6, "bad": -0.6 },
+      "overlap":         { "kind": "min", "lo": 0.2, "good": 0.4, "bad": -0.4 },
+      "landmark_glitch": { "kind": "bad_if_true", "good": 0.0, "bad": -1.0 }
+    }
+  },
+  "passive": {
+    "behaviour": {
+      "mouse_event_rate":  { "kind": "min", "lo": 20, "good": 0.6, "bad": -0.8 },
+      "teleport_ratio":    { "kind": "max", "lo": 0.2, "good": 0.4, "bad": -1.0 },
+      "text_without_keys": { "kind": "bad_if_true", "good": 0.0, "bad": -1.0 }
+    },
+    "env": {
+      "webdriver":         { "kind": "bad_if_true", "good": 0.0, "bad": -2.0 },
+      "botd_bot":          { "kind": "bad_if_true", "good": 0.0, "bad": -2.0 },
+      "virtual_camera":    { "kind": "bad_if_true", "good": 0.0, "bad": -1.5 },
+      "software_renderer": { "kind": "bad_if_true", "good": 0.0, "bad": -0.75 },
+      "input_mismatch":    { "kind": "bad_if_true", "good": 0.0, "bad": -0.5 }
+    }
+  },
+  "traps": { "canary": -2.0, "ghost_field": -1.5, "decoy_shortcut": -1.5, "format_rule": -0.5 },
+  "decision": { "low_risk_pass": 0.70, "high_risk_pass": 0.90, "escalate_below": 0.30 }
+}

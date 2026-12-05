@@ -153,12 +153,13 @@ def test_automation_flags_always_escalate():
     assert run(HUMAN, {**HUMAN_PASSIVE, "botd_bot": True}).decision == "escalate"
 
 
-def test_automation_escalation_survives_calibration(monkeypatch):
-    import scoring
-    from dataclasses import replace
-    env = [replace(r, bad=-0.5) for r in scoring.PASSIVE_RULES["env"]]
-    monkeypatch.setitem(scoring.PASSIVE_RULES, "env", env)
-    assert run(HUMAN, {**HUMAN_PASSIVE, "webdriver": True}).decision == "escalate"
+def test_automation_escalation_survives_calibration():
+    from tests.weights import weights_with
+    w = weights_with(lambda d: [r.update(bad=-0.5) for r in d["passive"]["env"].values()])
+    inp = ScoreInput(risk="low", planned_tests=ALL, results=HUMAN, passive={**HUMAN_PASSIVE, "webdriver": True},
+                     trap_fields={}, traps=[])
+    assert score(inp, w).families["env"] == -0.5
+    assert score(inp, w).decision == "escalate"
 
 
 def test_canary_with_skipped_tests_is_a_human_step_up_not_escalation():

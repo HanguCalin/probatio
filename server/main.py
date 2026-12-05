@@ -16,10 +16,10 @@ import passkeys
 from config import Settings, get_settings
 from models import (
     CreateSessionRequest, CreateSessionResponse, FinishRequest, FinishResponse, Health,
-    LeaderboardEntry, OkResponse, ResultsRequest, SignalsRequest, TrapConfig,
+    LeaderboardEntry, OkResponse, ResultsRequest, SignalsRequest,
 )
 from plans import DEVICE_TESTS, make_plan, new_pursuit_seed
-from scoring import ScoreInput, score
+from scoring import score, score_input
 from sessions import get_cfg, get_store, load_session
 from store import MemoryStore, SessionRecord, Store, good_history
 from traps import draw_traps
@@ -118,24 +118,10 @@ def create_app(cfg: Settings | None = None, store: Store | None = None) -> FastA
         rec = load_session(store, cfg, session_id, body.nonce, open_only=False)
         # Re-scored on every call: results and signals are closed after the first finish, so only a
         # later passkey step-up can change the outcome. Same inputs give the same answer (idempotent).
-        out = score(ScoreInput(
-            risk=rec.risk,  # type: ignore[arg-type]
-            planned_tests=[s["test"] for s in rec.plan],
-            results=rec.results,
-            passive=rec.passive or {},
-            trap_fields=rec.trap_fields,
-            traps=[TrapConfig.model_validate(t) for t in rec.traps],
-            # A claimed device must be the one that signed in; otherwise any earlier passkey would do.
-            passkey_signed_in=rec.passkey_signed_in
-            and (rec.claimed_credential_id is None or rec.credential_id == rec.claimed_credential_id),
-            returning_verified=rec.returning_device and rec.passkey_signed_in
-            and rec.credential_id == rec.claimed_credential_id,
-            requires_passkey=rec.requires_passkey,
-        ))
-        decision = {"humanness": out.humanness, "decision": out.decision,
-                    "families": out.families, "reasons": out.reasons}
-        store.finish(rec.id, decision)
-        return FinishResponse(**decision)
+        out = score(score_input(rec))
+        store.finish(rec.id, out.stored())
+        return FinishResponse(humanness=out.humanness, decision=out.decision, families=out.families,
+                              reasons=out.reasons)
 
     @app.get("/leaderboard", response_model=list[LeaderboardEntry], tags=["stage"])
     def leaderboard(limit: int = Query(20, ge=1, le=100), store: Store = Depends(get_store)) -> list[dict[str, Any]]:

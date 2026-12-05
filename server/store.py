@@ -1,6 +1,7 @@
 """Storage. MemoryStore works with no database (default until DATABASE_URL is set);
 PgStore (pg_store.py) has the same methods and is used when it is."""
 
+import copy
 import threading
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -54,6 +55,7 @@ class Store(Protocol):
     def add_result(self, session_id: str, test: str, features: dict[str, Any], client_duration_ms: float) -> bool: ...
     def set_signals(self, session_id: str, passive: dict[str, Any], trap_fields: dict[str, Any]) -> None: ...
     def finish(self, session_id: str, decision: dict[str, Any]) -> None: ...
+    def finished_sessions(self, limit: int | None = None) -> list[SessionRecord]: ...
     def set_challenge(self, session_id: str, challenge: bytes | None, kind: str | None) -> None: ...
     def mark_passkey(self, session_id: str, credential_id: str, signed_in: bool) -> None: ...
     def leaderboard(self, limit: int) -> list[dict[str, Any]]: ...
@@ -101,6 +103,12 @@ class MemoryStore:
             if rec.finished_at is None:
                 rec.finished_at = utcnow()
             rec.decision = decision
+
+    def finished_sessions(self, limit: int | None = None) -> list[SessionRecord]:
+        """The latest `limit` finished sessions (all if None or 0), oldest first, as deep copies."""
+        with self._lock:
+            done = sorted((s for s in self._sessions.values() if s.finished_at), key=lambda s: s.finished_at)  # type: ignore[arg-type, return-value]
+            return copy.deepcopy(done[-limit:] if limit else done)
 
     def set_challenge(self, session_id: str, challenge: bytes | None, kind: str | None) -> None:
         with self._lock:

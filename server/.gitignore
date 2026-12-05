@@ -1,2 +1,5 @@
 # Local dummy database from devdb.py
 .devdb/
+
+# Calibration exports (python calibrate.py export …)
+*.csv
