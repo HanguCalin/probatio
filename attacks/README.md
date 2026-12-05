@@ -8,7 +8,7 @@ Our own red team. Results feed the attack matrix in the demo: [ATTACK_MATRIX.md]
 | `test_frame_diff.py` | Frame decoding (header, bit order, size check), solver accuracy, nonce in the URL: `.venv/bin/python test_frame_diff.py` | 4 checks pass |
 | `score_pursuit.mjs` | Scores any pursuit trace with the real `pursuit.js` | runs |
 | `server_score.py` | Runs feature objects through the server's real scoring rules (net signal per test) | runs |
-| `smart_bot.py` | Playwright, naive or humanized (curves, typing, delayed + noisy pursuit) | written; needs Playwright + Chromium |
+| `smart_bot.py` | Playwright, naive or humanized (curves, typing, delayed + noisy pursuit) | measured 2026-12-05 (see ATTACK_MATRIX.md) |
 | `browser_use_agent.py` | browser-use + LLM, given an ordinary "pay this bill" task | written; needs `LLM_API_KEY` |
 | `obs_replay.md` | OBS virtual-camera replay setup and what should catch it | done |
 
@@ -36,8 +36,10 @@ python3 -m http.server 8080      # from the repo root
 .venv/bin/python frame_diff.py --ws wss://<server>/sessions/<id>/pursuit --nonce <nonce> --out /tmp/live.json --cursor humanized
 node score_pursuit.mjs /tmp/fd.json
 
-.venv/bin/python smart_bot.py --mode naive
-.venv/bin/python smart_bot.py --mode humanized
+# serve the repo root first: python3 -m http.server 8080
+.venv/bin/python smart_bot.py --mode naive --headless --out /tmp/naive.json
+.venv/bin/python smart_bot.py --mode humanized --stealth --out /tmp/hum.json   # webdriver hidden
+python server_score.py /tmp/hum.json                                         # server's rules (server venv)
 
 .venv/bin/python browser_use_agent.py          # LLM_API_KEY (+ optional LLM_MODEL) in ../.env
 ```

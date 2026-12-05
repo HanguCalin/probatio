@@ -1,6 +1,6 @@
 # Attack matrix
 
-Which attack beats which layer. **Status as of 2026-12-05: synthetic data and our own solver runs, scored with the server's real `scoring.signal_for_test` (main at a055f83). The live runs (each bot 5×) happen at calibration, H16–18; replace every *expected* with the measured result.**
+Which attack beats which layer. **Status as of 2026-12-05: synthetic data, our own solver runs and the first measured `smart_bot.py` runs, scored with the server's real `scoring.py` + `scoring_weights.json` (main at f872b6b). The live runs (each bot 5×) happen at calibration, H16–18; replace every *expected* with the measured result.**
 
 Legend: ✅ caught (negative signal) · ⚠️ partly / weak evidence · ❌ passes (positive signal) · — not applicable · ? not measured yet
 
@@ -8,7 +8,7 @@ Legend: ✅ caught (negative signal) · ⚠️ partly / weak evidence · ❌ pas
 
 A test is one signal (its rules summed, clipped to ±2). Positive = looks human.
 
-| Attack | Pursuit (current rules) | Pursuit (proposed rules, below) | Mirror Hand |
+| Attack | Pursuit (current rules) | Pursuit (proposed rules, below; decision #26 in PR #17) | Mirror Hand |
 | --- | --- | --- | --- |
 | Human model (reference) | +2.0 | +1.6 | +1.8 |
 | Perfect bot (lag 0) | ✅ −1.4 | ✅ −2.0 | — |
@@ -16,9 +16,13 @@ A test is one signal (its rules summed, clipped to ±2). Positive = looks human.
 | Frame-diff solver, humanized (200 ms delay + smooth noise) | ❌ **+0.4** | ✅ −1.2 | — |
 | "Humanizer" with white noise | ❌ **+0.4** | ✅ −1.2 | — |
 | "Humanizer" with smooth noise | ❌ **+0.4** | ✅ −1.2 | — |
+| **Measured:** smart bot, naive (Playwright, solver in the page, 4 runs) | ✅ −0.6 (lag 61–76 ms) | ✅ −1.0 to −2.0 | not run |
+| **Measured:** smart bot, humanized (6 runs) | ❌ +0.4 (5/6), +1.2 (1/6) | ✅ −1.2 (5/6), ❌ +0.6 (1/6: err_var 0.235) | not run |
 | Angle-cancelling bot | — | — | ✅ −1.6 |
 | Rotation-ignoring bot | — | — | ✅ −1.6 |
 | Bot that reads the angle and fakes a learning curve | — | — | ❌ +1.8 (the angle lives on the client) |
+
+**Measured runs (2026-12-05)** are `smart_bot.py` against `analysis/capture.html` on a MacBook: 3 headless + 1 stealth runs naive, 3 headless + 3 stealth runs humanized. The in-page solver is noisier than the offline one (it reads the canvas through `page.evaluate`, ~30 fps), so the naive bot's `err_var` (0.12–0.69) passes the current rule (min 0.1) and, in 3 of 4 runs, the proposed one (min 0.15); its 61–76 ms lag still gives it away. One humanized run in six passes pursuit under the proposed rules; the other families must catch it.
 
 **Why the humanized bots pass today:** their lag looks human (+0.8), and `corrections ≥ 3` gives +0.4 to everyone (humans and noisy bots both make ~70 speed bursts in 10 s). `overshoot` and `err_var` do catch them (−0.4 each) but are outweighed.
 
@@ -38,8 +42,10 @@ The frame-differencing solver finds the shape in 0.34 ms per frame, inside the s
 | Attack | Passive layer | Agent traps | Light & Move | Hand Over Face |
 | --- | --- | --- | --- | --- |
 | **browser-use agent** (LLM + CDP) | ✅ synthetic: no mouse moves, every click teleports, text without keys, SwiftShader, webdriver | ✅ expected if it reads the hidden copy | ✅ no camera | ✅ no camera |
-| **Smart bot, naive** (Playwright, jumps + `fill()`) | ✅ teleports, text without keys | — never reads | — | — |
-| **Smart bot, humanized** (curves, typing) | ❌ synthetic: passes all passive checks | — never reads | — | — |
+| **Smart bot, naive** (Playwright, jumps + `fill()`) | ✅ measured: behaviour −0.4 (teleport ratio 0.5, text without keys); env −2.0 (webdriver, plus SwiftShader when headless) → escalated | — never reads | — | — |
+| **Smart bot, naive, `--stealth`** (webdriver hidden, real GPU) | ✅ measured: behaviour −0.4; env 0 | — never reads | — | — |
+| **Smart bot, humanized** (curves, typing) | ⚠️ measured: behaviour **+0.6** (passes); env −2.0 only because Playwright leaves `navigator.webdriver` on | — never reads | — | — |
+| **Smart bot, humanized, `--stealth`** | ❌ measured: behaviour +0.6, env 0: passes the whole passive layer | — never reads | — | — |
 | **Agent using JS `.click()`** (no pointer events) | ⚠️ mouse features stay null on purpose (keyboard-only users must not be marked down); still caught by text without keys if it uses `fill()` | ? | — | — |
 | **OBS video replay** | ⚠️ camera name "OBS Virtual Camera" (renameable) | — | ✅ expected: old colour schedule | ✅ expected: wrong gestures |
 | **Live face swap** | ? | — | ❌ expected (plan's honest limit) | ⚠️ expected: covering the face degrades the swap |
@@ -59,5 +65,6 @@ The frame-differencing solver finds the shape in 0.34 ms per frame, inside the s
 | --- | --- |
 | Synthetic | `cd client/lib/features && npx vitest run` (tests named "known limit" document the ❌ cells) |
 | Frame-diff solver | `attacks/.venv/bin/python attacks/frame_diff.py --selftest --out t.json --cursor exact\|humanized`, then `node attacks/score_pursuit.mjs t.json` |
-| Server score | `python attacks/server_score.py feats.json` (any `{test, features}` file, or `score_pursuit.mjs` output; needs the server's requirements) |
+| Server score | `python attacks/server_score.py feats.json` (any `{test, features}` file, or `score_pursuit.mjs` output; needs the server's requirements). `--weights attacks/weights_proposed.json` (first argument) gives the proposed-rules column |
+| Smart bot | `python3 -m http.server 8080` (repo root), then `attacks/.venv/bin/python attacks/smart_bot.py --mode naive\|humanized [--headless] [--stealth] --out run.json` and `server_score.py run.json` |
 | Live bots | `smart_bot.py`, `browser_use_agent.py` against `analysis/capture.html`, then the real app |
