@@ -1,5 +1,7 @@
+import pytest
+
 from models import TEST_NAMES, TrapConfig
-from scoring import ScoreInput, family_scores, passive_signals, score, signal_for_test
+from scoring import ScoreInput, family_scores, is_complete, passive_signals, score, signal_for_test
 from tests.examples import AGENT_PASSIVE, BOT, BOT_PASSIVE, HUMAN, HUMAN_PASSIVE
 
 ALL = list(TEST_NAMES)
@@ -49,9 +51,11 @@ def test_no_stacking_within_a_family():
     # webdriver (-2) + botd (-2) + software renderer (-0.75) are correlated: env must stay at -2, not -4.75
     fams = family_scores(passive_signals(BOT_PASSIVE))
     assert fams["env"] == -2.0
-    # Two good motor tests don't add up either.
-    fams = family_scores([signal_for_test("pursuit", HUMAN["pursuit"]), signal_for_test("mirror_hand", HUMAN["mirror_hand"])])
-    assert fams["motor"] == 2.0
+    # Two good motor tests don't add up either: the family keeps the strongest one.
+    pursuit, mirror = signal_for_test("pursuit", HUMAN["pursuit"]), signal_for_test("mirror_hand", HUMAN["mirror_hand"])
+    assert pursuit.score > 0 and mirror.score > 0 and pursuit.score + mirror.score > 2
+    fams = family_scores([pursuit, mirror])
+    assert fams["motor"] == max(pursuit.score, mirror.score) < 2.0
 
 
 def test_client_total_capped_at_plus_3():
@@ -170,10 +174,11 @@ def test_canary_with_skipped_tests_is_a_human_step_up_not_escalation():
 
 
 def test_mixed_family_keeps_bot_evidence():
-    # Good pursuit (+2) and robotic mirror hand (-1.6): motor = +2 - 1.6, not max = +2.
-    fams = family_scores([signal_for_test("pursuit", HUMAN["pursuit"]),
-                          signal_for_test("mirror_hand", BOT["mirror_hand"])])
-    assert abs(fams["motor"] - 0.4) < 1e-9
+    # Good pursuit (+1.6) and robotic mirror hand (-1.6): motor = +1.6 - 1.6 = 0, not max = +1.6.
+    good, bad = signal_for_test("pursuit", HUMAN["pursuit"]), signal_for_test("mirror_hand", BOT["mirror_hand"])
+    assert good.score > 0 > bad.score
+    fams = family_scores([good, bad])
+    assert abs(fams["motor"] - (good.score + bad.score)) < 1e-9 and fams["motor"] < good.score
     # Lively mouse (+0.6) but text typed without keys (-1.0): behaviour = -0.4.
     fams = family_scores(passive_signals({"mouse_event_rate": 62, "text_without_keys": True}))
     assert abs(fams["behaviour"] - (-0.4)) < 1e-9
@@ -183,3 +188,31 @@ def test_touch_only_human_passes_with_null_mouse_features():
     touch = {**HUMAN_PASSIVE, "mouse_event_rate": None, "teleport_ratio": None}
     out = run(HUMAN, touch)
     assert out.families["behaviour"] == 0 and out.decision == "pass"
+
+
+# --- DECISIONS #26 (pursuit rules). Update these numbers when the H16 calibration changes the weights. ---
+
+def _contract_example(name):
+    import json
+    from pathlib import Path
+    return json.loads((Path(__file__).resolve().parents[2] / "contracts" / "examples" / name).read_text("utf-8"))
+
+
+def test_decision_26_contract_examples():
+    bot = signal_for_test("pursuit", _contract_example("pursuit.results.bot.json")["features"])
+    human = signal_for_test("pursuit", _contract_example("pursuit.results.json")["features"])
+    assert round(bot.score, 6) == -1.2 and round(human.score, 6) == 1.6
+
+
+def test_decision_26_corrections_is_no_evidence():
+    base = _contract_example("pursuit.results.json")["features"]
+    scores = {c: signal_for_test("pursuit", {**base, "corrections": c}) for c in (0, 2, 3, 100)}
+    assert len({round(s.score, 6) for s in scores.values()}) == 1
+    assert not any("corrections" in r.lower() for s in scores.values() for _, r in s.reasons)
+    assert is_complete("pursuit", base) and not is_complete("pursuit", {k: v for k, v in base.items() if k != "corrections"})
+
+
+@pytest.mark.parametrize("feature, below, at", [("err_var", 0.149, 0.15), ("overshoot", 0.049, 0.05)])
+def test_decision_26_boundaries(feature, below, at):
+    base = _contract_example("pursuit.results.json")["features"]
+    assert signal_for_test("pursuit", {**base, feature: at}).score > signal_for_test("pursuit", {**base, feature: below}).score
