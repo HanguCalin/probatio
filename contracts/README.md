@@ -10,7 +10,7 @@ v2 keeps every decision from PR #9 (DECISIONS #17–#22) and only adds what was 
 
 | Section | Change | Needs work from |
 | --- | --- | --- |
-| §1 | **New:** `GET /sessions/{id}?nonce=` (the bank laptop polls the customer's outcome) and `GET /stage` (projector data) | Matei |
+| §1 | **New:** `GET /sessions/{id}?nonce=` (the bank laptop polls the customer's outcome; while open, the phone joins session B with its `plan` and `traps`: DECISIONS #29) and `GET /stage` (projector data) | Matei |
 | §1 | Written down: error codes, session expiry, how to skip a test, `families` keys, trap `placement` values, Hand Over Face command pool (all match `server/` today) | nobody |
 | §2 | **New raw inputs:** passive `inputs` and `env.mobile`, `env.webdriver`, `env.botd`; Mirror Hand `path`, `cursor`, `phases`. Raw formats only: no feature key changes. Decided: DECISIONS #27 | Calin (collectors, Mirror Hand UI) |
 | §3 | **Changed design:** the WebSocket needs `?nonce=`; the server sends the shape path *after* the last frame, as a JSON end message; one stream per session; byte and bit order. Replaces "the path never reaches the client", because `pursuit.js` needs the path to compute its features. Decided: DECISIONS #24 | Matei (streamer, DECISIONS #23), Calin (client), Tudor (`target` mapping; `attacks/frame_diff.py` must send the nonce and stop at the end message), Matei (only if the one-stream rule needs a store field) |
@@ -24,7 +24,7 @@ v2 keeps every decision from PR #9 (DECISIONS #17–#22) and only adds what was 
 | --- | --- | --- |
 | `GET` | `/health` | → `{ "ok": true }` |
 | `POST` | `/sessions` | `{ trigger, risk, device?, nickname?, credential_id?, actor? }` → `{ session_id, nonce, plan, traps }` |
-| `GET` | `/sessions/{id}?nonce=…` | **new** → `{ status, humanness?, decision? }` |
+| `GET` | `/sessions/{id}?nonce=…` | **new** → `{ status, plan?, traps?, humanness?, decision? }` |
 | `WS` | `/sessions/{id}/pursuit?nonce=…` | binary noise frames, then one JSON end message (see §3) |
 | `POST` | `/sessions/{id}/results` | `{ nonce, test, features, client_duration_ms }` → `{ ok }` |
 | `POST` | `/sessions/{id}/signals` | `{ nonce, passive, trap_fields }` → `{ ok }` |
@@ -51,6 +51,7 @@ v2 keeps every decision from PR #9 (DECISIONS #17–#22) and only adds what was 
 
 - `status`: `"finished"` once `/finish` has been called (even after the 15 minutes), otherwise `"expired"` after 15 minutes, otherwise `"open"`.
 - `humanness` and `decision` are present only when `finished`, and always show the latest `/finish`.
+- `plan` and `traps` are present only when `open`: the same values and shapes as the `POST /sessions` response (no pursuit seed, no separate canary field). This is how the phone joins an existing session in the bank scene (§6, step 4). Agreed by all three (DECISIONS #29).
 - Requires the session's nonce, like every other session route. It never answers `410`: it reports expiry in `status` (so it can't reuse `load_session` as is).
 
 ### `GET /stage` (new)
@@ -224,7 +225,7 @@ The AI agent acts on the laptop; the real customer proves presence on the phone.
    - **B, the customer's session** (`device: "phone"`): the laptop keeps its id and nonce for the QR code.
 2. **Laptop, when the agent submits the form:** `POST /signals` and then `/finish` on **A**. Expected result: `step_up` (or `escalate`), with reasons such as the canary. This is the "agent caught" moment. A's planned tests are never run, so A ends in at least `step_up` even without a tripped trap: the laptop shows A's `reasons` so the audience sees *why* (the canary, `webdriver`), not just the outcome.
 3. **Laptop:** shows a QR code to `/play?session={B id}&nonce={B nonce}`.
-4. **Phone:** scans it and runs **B**'s plan (no new session): `/results` per test, its own `/signals`, then passkey **sign-in** (`/passkeys/auth/*`), then `/finish`. The sign-in comes **before** the first `/finish`.
+4. **Phone:** scans it, reads **B**'s `plan` and `traps` from `GET /sessions/{B id}?nonce=…` (only while `status` is `open`; a `403` or `404` means the code doesn't work), and runs that plan (no new session): `/results` per test, its own `/signals`, then passkey **sign-in** (`/passkeys/auth/*`), then `/finish`. The sign-in comes **before** the first `/finish`.
    High risk passes only with a sign-in, so the phone must have registered a passkey in an earlier session on the same hostname (§7).
 5. **Laptop:** polls `GET /sessions/{B id}?nonce=…` every second and shows the latest decision. It stops when `decision` is `pass` (the payment goes through), `decision` is `escalate`, `status` is `expired`, or 15 minutes after B was created (laptop timer: a finished session keeps `status: "finished"`, but nothing can change it any more). In every case but `pass` the payment is not sent; start the scene again. It keeps polling after a `step_up`, because the phone can still sign in and call `/finish` again.
 

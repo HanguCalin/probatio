@@ -185,8 +185,11 @@ class LeaderboardEntry(BaseModel):
 
 
 class SessionStatus(BaseModel):
-    """GET /sessions/{id}: humanness and decision only once finished (the latest /finish)."""
+    """GET /sessions/{id}: plan and traps only while open (the phone joins an existing session, contracts §6);
+    humanness and decision only once finished (the latest /finish)."""
     status: Literal["open", "expired", "finished"]
+    plan: list[PlanStep] | None = None
+    traps: list[Trap] | None = None
     humanness: float | None = None
     decision: Decision | None = None
 

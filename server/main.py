@@ -11,13 +11,15 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Req
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import TypeAdapter
 
 import challenges
 import passkeys
 from config import Settings, get_settings
 from models import (
     CreateSessionRequest, CreateSessionResponse, FinishRequest, FinishResponse, Health,
-    LeaderboardEntry, OkResponse, ResultsRequest, SessionStatus, SignalsRequest, StageResponse,
+    LeaderboardEntry, OkResponse, PlanStep, ResultsRequest, SessionStatus, SignalsRequest, StageResponse,
+    TrapConfig,
 )
 from plans import DEVICE_TESTS, make_plan, new_pursuit_seed
 from scoring import score, score_input
@@ -26,6 +28,13 @@ from store import MemoryStore, SessionRecord, Store, good_history
 from traps import draw_traps
 
 log = logging.getLogger("probatio")
+_PLAN = TypeAdapter(list[PlanStep])
+
+
+def public_plan(stored: list[dict[str, Any]]) -> list[Any]:
+    """The stored plan as the client may see it. The param models declare only public fields, so the
+    pursuit seed (and any future server-only param) is dropped here (DECISIONS #19)."""
+    return _PLAN.validate_python(stored)
 
 
 def make_store(cfg: Settings) -> Store:
@@ -116,7 +125,12 @@ def create_app(cfg: Settings | None = None, store: Store | None = None) -> FastA
         if rec.finished_at is not None and rec.decision:
             return SessionStatus(status="finished", humanness=rec.decision["humanness"],
                                  decision=rec.decision["decision"])
-        return SessionStatus(status="expired" if is_expired(rec, cfg) else "open")
+        if is_expired(rec, cfg):
+            return SessionStatus(status="expired")
+        # Open: the same plan and traps as the POST /sessions response, so a phone can join this session
+        # (contracts §6). The pursuit seed stays on the server (#19); traps carry no separate canary field.
+        return SessionStatus(status="open", plan=public_plan(rec.plan),
+                             traps=[TrapConfig.model_validate(t).public() for t in rec.traps])
 
     @app.post("/sessions/{session_id}/results", response_model=OkResponse, tags=["sessions"])
     def post_results(session_id: str, body: ResultsRequest, store: Store = Depends(get_store),
