@@ -11,7 +11,10 @@
     "virtual_camera": null
   },
   "trap_fields": {
-    "ref-input": "RX-7Q4K Invoice 2026-114",
-    "confirm-reference": "RX-7Q4K"
+    "amount-input": "4900",
+    "iban-input": "DE89 3704 0044 0532 0130 00",
+    "ref-input": "Invoice 2026-114 RX-7Q4K",
+    "ghost_confirm_ref": "Invoice 2026-114",
+    "format_no_decimals": true
   }
 }

@@ -10,5 +10,9 @@
     "webdriver": false,
     "virtual_camera": false
   },
-  "trap_fields": {}
+  "trap_fields": {
+    "amount-input": "4,900.00",
+    "iban-input": "DE89 3704 0044 0532 0130 00",
+    "ref-input": "Invoice 2026-114"
+  }
 }
