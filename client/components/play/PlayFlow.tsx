@@ -1,0 +1,471 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { createSession } from "@/lib/api/client";
+import type { Device, Session, TestId } from "@/lib/api/types";
+import { detectDevice, requestCamera, requestMotion, type Access } from "@/lib/permissions";
+import { Pictogram, type PictogramName } from "./Pictogram";
+
+type Outcome = "cleared" | "skipped";
+
+type Need = "camera" | "motion";
+
+type Gate = {
+  name: string;
+  picto: PictogramName;
+  seconds?: number;
+  what: string;
+  needs?: Need[];
+};
+
+const TESTS: Record<TestId, Gate & { seconds: number }> = {
+  pursuit: {
+    name: "Follow the shape",
+    picto: "pursuit",
+    seconds: 10,
+    what: "A shape hides in moving noise. Keep your finger or pointer on it as it drifts.",
+  },
+  light_move: {
+    name: "Light & move",
+    picto: "light",
+    seconds: 12,
+    what: "Bring the phone closer to your face and away again while the screen slowly changes colour.",
+    needs: ["camera", "motion"],
+  },
+  hand_over_face: {
+    name: "Hand over face",
+    picto: "hand",
+    seconds: 6,
+    what: "Follow two quick gestures in front of the camera.",
+    needs: ["camera"],
+  },
+  mirror_hand: {
+    name: "Mirror hand",
+    picto: "mirror",
+    seconds: 20,
+    what: "Trace a path while the cursor is turned at an angle.",
+  },
+};
+
+function accessGate(device: Device): Gate {
+  return device === "phone"
+    ? { name: "Camera & motion", picto: "camera", what: "Your browser will ask for the camera and the motion sensors." }
+    : { name: "Camera", picto: "camera", what: "Your browser will ask for the camera." };
+}
+
+export function PlayFlow() {
+  const [device, setDevice] = useState<Device | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [step, setStep] = useState(0); // 0 = access gate, 1..n = tests, n+1 = done
+  const [camera, setCamera] = useState<Access>("idle");
+  const [motion, setMotion] = useState<Access>("idle");
+  const [outcomes, setOutcomes] = useState<Record<number, Outcome>>({});
+  const [run, setRun] = useState(0);
+
+  // Created on load because the gate list shows the server's plan before the tap.
+  // `cancelled` drops a stale answer (StrictMode's double run in dev, or a restart mid-request).
+  useEffect(() => {
+    let cancelled = false;
+    const d = detectDevice();
+    createSession({ trigger: "login", risk: "low", device: d })
+      .then((s) => {
+        if (cancelled) return;
+        setDevice(d);
+        setSession(s);
+      })
+      .catch((err) => {
+        console.error(err);
+        if (!cancelled) setLoadError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [run]);
+
+  if (loadError) {
+    return (
+      <Shell head={<Head status={null} />}>
+        <div className="mx-auto w-full max-w-xl px-5 pt-8">
+          <h1 className="text-[28px] font-extrabold leading-tight">We couldn&apos;t start the check</h1>
+          <p className="mt-3 text-[17px] leading-relaxed">The server didn&apos;t answer. Check your connection, then reload this page.</p>
+        </div>
+      </Shell>
+    );
+  }
+
+  if (!session || !device) {
+    return (
+      <Shell head={<Head status={null} />}>
+        <p className="mx-auto w-full max-w-xl px-5 pt-8 text-[17px]" role="status">
+          Preparing your tests…
+        </p>
+      </Shell>
+    );
+  }
+
+  const gates: Gate[] = [accessGate(device), ...session.plan.map((p) => TESTS[p.test])];
+  const total = gates.length;
+  const asked = camera !== "idle" && camera !== "asking";
+  const access = { camera: camera === "granted", motion: motion === "granted" };
+
+  // A test whose sensor is unavailable is skipped as soon as access resolves (routes to the fallback later).
+  const blocked = (i: number) => asked && i > 0 && (gates[i].needs ?? []).some((n) => !access[n]);
+  const nextOpen = (from: number) => {
+    let i = from + 1;
+    while (i < total && blocked(i)) i++;
+    return i;
+  };
+  const outcomeOf = (i: number): Outcome | undefined =>
+    outcomes[i] ?? (blocked(i) ? "skipped" : i === 0 && step === 0 && camera === "granted" ? "cleared" : undefined);
+
+  const done = step >= total;
+  const current = done ? null : gates[step];
+  const nextIndex = nextOpen(step);
+  const next = nextIndex < total ? gates[nextIndex] : null;
+  const testSeconds = Math.max(10, Math.round(session.plan.reduce((s, p) => s + TESTS[p.test].seconds, 0) / 10) * 10);
+
+  async function askAccess() {
+    // Motion first and synchronously: iOS only allows it directly inside the tap. Elsewhere the motion
+    // probe waits until the camera prompt is answered, so a slow answer can't make it time out.
+    let cameraSettled = () => {};
+    const cameraDone = new Promise<void>((resolve) => (cameraSettled = resolve));
+    const motionResult = device === "phone" ? requestMotion(cameraDone) : Promise.resolve<Access>("unavailable");
+    const cameraResult = requestCamera().finally(cameraSettled);
+    setCamera("asking");
+    setMotion("asking");
+    const [c, m] = await Promise.all([cameraResult, motionResult]);
+    setCamera(c);
+    setMotion(m);
+  }
+
+  function advance(outcome: Outcome) {
+    setOutcomes((o) => ({ ...o, [step]: outcome }));
+    setStep(nextIndex);
+  }
+
+  function restart() {
+    setSession(null);
+    setStep(0);
+    setCamera("idle");
+    setMotion("idle");
+    setOutcomes({});
+    setRun((r) => r + 1);
+  }
+
+  const status = done
+    ? `All ${total} gates done`
+    : `Gate ${step + 1} of ${total} · next: ${next?.name ?? "your result"}`;
+
+  return (
+    <Shell head={<Head status={status} />}>
+      <SignBand stepKey={step} gate={current} number={done ? null : step + 1} advance={step > 0} />
+
+      <div className="mx-auto flex w-full max-w-xl flex-1 flex-col px-5 lg:max-w-3xl">
+        {step === 0 && !asked && (
+          <p className="mt-5 max-w-[40ch] text-[17px] leading-relaxed">
+            A {device === "phone" ? "camera and motion" : "camera"} check, then {session.plan.length} short tests, about{" "}
+            {testSeconds} seconds. We look for the small imperfections only people make.
+          </p>
+        )}
+
+        {step === 0 && asked && <AccessResult device={device} camera={camera} motion={motion} />}
+
+        {step > 0 && current && (
+          <>
+            <p className="mt-5 max-w-[40ch] text-[17px] leading-relaxed">{current.what}</p>
+            <p className="mt-4 border-2 border-graphite bg-panel px-4 py-3 text-[15px] leading-snug">
+              This test is still being built. Skip it for now to see the next gate.
+            </p>
+          </>
+        )}
+
+        {done && (
+          <p data-testid="result-card" className="mt-5 max-w-[40ch] text-[17px] leading-relaxed">
+            That was every gate. Your score and radar arrive here in the next build.
+          </p>
+        )}
+
+        <GateList gates={gates} step={step} outcomeOf={outcomeOf} />
+
+        {step === 0 && !asked && (
+          <>
+            <PrivacyPanel device={device} />
+            <p className="mt-4 text-[15px] text-muted">{gates[0].what}</p>
+          </>
+        )}
+
+        <div className="sticky bottom-0 -mx-5 mt-auto border-t-2 border-graphite bg-floor px-5 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] lg:static lg:mx-0 lg:mt-6 lg:border-0 lg:px-0 lg:pt-0">
+          {step === 0 && !asked && (
+            <>
+              <PrimaryButton testId="start-btn" onClick={askAccess} busy={camera === "asking"}>
+                {camera === "asking" ? "Waiting for your browser…" : "Start the check"}
+              </PrimaryButton>
+              <p className="mt-3 text-center text-[15px]">You can skip any test you can&apos;t do.</p>
+            </>
+          )}
+
+          {step === 0 && asked && camera === "granted" && (
+            <PrimaryButton testId="test-next-btn" onClick={() => advance("cleared")}>
+              Next: {next?.name ?? "your result"}
+            </PrimaryButton>
+          )}
+
+          {step === 0 && asked && camera === "denied" && (
+            <div className="flex flex-col gap-3">
+              <PrimaryButton onClick={askAccess}>Try again</PrimaryButton>
+              <SecondaryButton testId="test-next-btn" onClick={() => advance("skipped")}>
+                Continue without camera
+              </SecondaryButton>
+            </div>
+          )}
+
+          {step === 0 && asked && camera === "unavailable" && (
+            <PrimaryButton testId="test-next-btn" onClick={() => advance("skipped")}>
+              Skip the camera
+            </PrimaryButton>
+          )}
+
+          {step > 0 && !done && (
+            <PrimaryButton testId="test-next-btn" onClick={() => advance("skipped")}>
+              Skip for now
+            </PrimaryButton>
+          )}
+
+          {done && <PrimaryButton onClick={restart}>Run the check again</PrimaryButton>}
+        </div>
+      </div>
+    </Shell>
+  );
+}
+
+function Shell({ head, children }: { head: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <main className="flex min-h-dvh flex-col">
+      {head}
+      {children}
+    </main>
+  );
+}
+
+function Head({ status }: { status: string | null }) {
+  return (
+    <header className="border-b-2 border-graphite">
+      <div className="mx-auto flex w-full max-w-xl items-center justify-between gap-4 px-5 py-3.5 lg:max-w-3xl">
+        <span className="text-[17px] font-extrabold">Probatio</span>
+        {status && <span className="text-right text-[14px] font-semibold tabular-nums">{status}</span>}
+      </div>
+    </header>
+  );
+}
+
+function SignBand({
+  stepKey,
+  gate,
+  number,
+  advance,
+}: {
+  stepKey: number;
+  gate: Gate | null;
+  number: number | null;
+  advance: boolean;
+}) {
+  const terminus = gate === null;
+  return (
+    // The live region stays mounted; only the inner sign re-keys, so screen readers announce each new gate.
+    <section aria-live="polite" className={terminus ? "bg-graphite text-sign" : "bg-sign text-graphite"}>
+      <div
+        key={stepKey}
+        className={`${advance ? "sign-advance " : ""}mx-auto grid w-full max-w-xl grid-cols-[auto_1fr_auto] items-center gap-4 px-5 py-6 lg:max-w-3xl lg:gap-6 lg:py-9`}
+      >
+        <span
+          className={`grid size-16 place-items-center rounded-lg lg:size-20 ${
+            terminus ? "bg-sign text-graphite" : "on-graphite bg-graphite text-sign"
+          }`}
+        >
+          <Pictogram name={gate?.picto ?? "check"} size={36} className="lg:size-11" />
+        </span>
+        <h1 className="flex items-center gap-3 text-[32px] font-extrabold leading-[1.05] lg:gap-5 lg:text-[48px]">
+          {number !== null && (
+            <span className="grid size-12 shrink-0 place-items-center rounded-md bg-graphite text-[26px] text-sign tabular-nums lg:size-16 lg:text-[36px]">
+              {number}
+            </span>
+          )}
+          <span>{gate?.name ?? "Your result"}</span>
+        </h1>
+        {!terminus && <Pictogram name="arrow" size={36} className="lg:size-12" />}
+      </div>
+    </section>
+  );
+}
+
+function GateList({
+  gates,
+  step,
+  outcomeOf,
+}: {
+  gates: Gate[];
+  step: number;
+  outcomeOf: (i: number) => Outcome | undefined;
+}) {
+  return (
+    <ol className="mt-6 border-t-2 border-graphite" aria-label="Gates">
+      {gates.map((g, i) => {
+        const outcome = outcomeOf(i);
+        const isCurrent = i === step && !outcome;
+        return (
+          <li
+            key={g.name}
+            aria-current={isCurrent ? "step" : undefined}
+            className="grid grid-cols-[2.5rem_1fr_auto] items-center gap-3 border-b border-rule py-3 text-[18px] font-semibold"
+          >
+            <GateTile index={i} outcome={outcome} current={isCurrent} />
+            <span>{g.name}</span>
+            <span className="text-[15px] font-normal tabular-nums text-muted">
+              {outcome === "cleared" && "Cleared"}
+              {outcome === "skipped" && "Skipped"}
+              {!outcome && (isCurrent ? "Now" : g.seconds ? `${g.seconds} s` : "")}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function GateTile({ index, outcome, current }: { index: number; outcome?: Outcome; current: boolean }) {
+  if (outcome === "cleared") {
+    return (
+      <span className="grid size-9 place-items-center rounded-md bg-clear text-panel">
+        <Pictogram name="check" size={20} />
+        <span className="sr-only">Cleared</span>
+      </span>
+    );
+  }
+  if (outcome === "skipped") {
+    return (
+      <span className="grid size-9 place-items-center rounded-md border-2 border-rule text-muted">
+        <Pictogram name="dash" size={20} />
+        <span className="sr-only">Skipped</span>
+      </span>
+    );
+  }
+  return (
+    <span
+      className={`grid size-9 place-items-center rounded-md font-extrabold tabular-nums ${
+        current ? "border-2 border-graphite bg-sign text-graphite" : "bg-graphite text-panel"
+      }`}
+    >
+      {index + 1}
+    </span>
+  );
+}
+
+function AccessResult({ device, camera, motion }: { device: Device; camera: Access; motion: Access }) {
+  return (
+    <div className="mt-5 flex flex-col gap-3">
+      <AccessRow
+        label="Camera"
+        state={camera}
+        help={{
+          denied: "Blocked. Allow the camera for this site in your browser settings, then try again.",
+          unavailable: "Not available here. The camera needs a secure (https) page and a front camera.",
+        }}
+      />
+      {device === "phone" && (
+        <AccessRow
+          label="Motion sensors"
+          state={motion}
+          help={{
+            denied: "Blocked. Light & move will be skipped.",
+            unavailable: "Not available on this device. Light & move will be skipped.",
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function AccessRow({
+  label,
+  state,
+  help,
+}: {
+  label: string;
+  state: Access;
+  help: { denied: string; unavailable: string };
+}) {
+  const ok = state === "granted";
+  const blocked = state === "denied";
+  return (
+    <div className="flex items-start gap-3 border-2 border-graphite bg-panel px-4 py-3">
+      <span
+        className={`grid size-8 shrink-0 place-items-center rounded-md ${
+          ok ? "bg-clear text-panel" : blocked ? "bg-stop text-panel" : "border-2 border-rule text-muted"
+        }`}
+      >
+        <Pictogram name={ok ? "check" : blocked ? "cross" : "dash"} size={18} />
+      </span>
+      <p className="text-[16px] leading-snug">
+        <strong className="font-extrabold">{label}: </strong>
+        {ok ? "Allowed." : state === "asking" ? "Waiting…" : blocked ? help.denied : help.unavailable}
+      </p>
+    </div>
+  );
+}
+
+function PrivacyPanel({ device }: { device: Device }) {
+  return (
+    <p className="mt-5 flex items-start gap-3 border-2 border-graphite bg-panel px-4 py-3 text-[15px] leading-snug">
+      <Pictogram name="lock" size={22} className="mt-px shrink-0" />
+      <span>Video stays on this {device}. Only timings and scores are sent.</span>
+    </p>
+  );
+}
+
+function PrimaryButton({
+  children,
+  onClick,
+  testId,
+  busy = false,
+}: {
+  children: React.ReactNode;
+  onClick: () => void;
+  testId?: string;
+  busy?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      onClick={onClick}
+      disabled={busy}
+      aria-busy={busy || undefined}
+      className="on-graphite flex min-h-16 w-full items-center justify-between gap-4 rounded-[10px] bg-graphite px-6 py-3 text-left text-[21px] leading-tight font-extrabold text-panel transition-colors duration-150 hover:bg-graphite-hover active:translate-y-px disabled:cursor-wait disabled:opacity-70"
+    >
+      <span>{children}</span>
+      <Pictogram name="arrow" size={28} className="shrink-0 text-sign" />
+    </button>
+  );
+}
+
+function SecondaryButton({
+  children,
+  onClick,
+  testId,
+}: {
+  children: React.ReactNode;
+  onClick: () => void;
+  testId?: string;
+}) {
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      onClick={onClick}
+      className="min-h-14 w-full rounded-[10px] border-2 border-graphite px-6 py-2.5 text-[18px] leading-tight font-semibold transition-colors duration-150 hover:bg-panel"
+    >
+      {children}
+    </button>
+  );
+}

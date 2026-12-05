@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+/* Gate Signage world. Full rationale: .impeccable/surfaces/app-play-page-tsx.md (DESIGN.md follows at finish). */
+@theme {
+  --font-sans: var(--font-atkinson), system-ui, sans-serif;
+
+  --color-sign: #ffcc00;      /* signal yellow: sign fields, current gate */
+  --color-graphite: #2a2d31;  /* sign panels, text, primary action */
+  --color-graphite-hover: #3b3f45;
+  --color-floor: #e6e6e1;     /* terminal-floor ground */
+  --color-panel: #ffffff;     /* information panels */
+  --color-rule: #a9aaa6;
+  --color-muted: #4a4d52;     /* secondary text on floor (6.9:1) */
+  --color-clear: #17804a;     /* lane light: cleared */
+  --color-stop: #b3261e;      /* lane light: blocked */
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html {
+  background: var(--color-floor);
+  color: var(--color-graphite);
+  font-family: var(--font-sans);
+  scrollbar-color: var(--color-graphite) var(--color-floor);
+  caret-color: var(--color-graphite);
+  -webkit-tap-highlight-color: transparent;
+}
+
+::selection {
+  background: var(--color-sign);
+  color: var(--color-graphite);
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-graphite);
+  outline-offset: 3px;
+}
+
+.on-graphite :focus-visible,
+.on-graphite:focus-visible {
+  outline-color: var(--color-sign);
+}
+
+h1, h2 {
+  text-wrap: balance;
+}
+
+a {
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 2px;
+}
+
+/* Signature move: the sign advances to the next gate. */
+@keyframes sign-advance {
+  from { transform: translateX(28px); opacity: 0.6; }
+  to { transform: none; opacity: 1; }
+}
+
+.sign-advance {
+  animation: sign-advance 320ms var(--ease-out-expo) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sign-advance { animation: none; }
+}
