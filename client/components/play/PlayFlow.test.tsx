@@ -86,7 +86,18 @@ describe("PlayFlow", () => {
     expect(document.body.textContent).toContain("References start with RX-1234.");
     expect(passive.setCameraLabel).toHaveBeenCalledWith("FaceTime HD Camera");
     expect(passive.startPassive).toHaveBeenCalled();
-    expect(passive.resetPassive).toHaveBeenCalled();
+  });
+
+  it("a renewed session resets the passive events and forgets the old camera label", async () => {
+    render(<PlayFlow />);
+    const allow = await allowBtn();
+    await waitFor(() => expect(passive.resetPassive).toHaveBeenCalled());
+    const resetsBefore = passive.resetPassive.mock.calls.length;
+    vi.mocked(Date.now).mockReturnValue(T0 + ELEVEN_MINUTES);
+    api.createSession.mockResolvedValueOnce(laptopSession("s2"));
+    fireEvent.click(allow);
+    await screen.findByTestId("test-next-btn");
+    expect(passive.resetPassive.mock.calls.length).toBeGreaterThan(resetsBefore);
   });
 
   it("camera denied: no camera label is recorded", async () => {

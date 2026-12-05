@@ -171,6 +171,7 @@ export function PlayFlow() {
     setMotion("idle");
     setReady(false);
     setOutcomes({});
+    setCameraLabel(undefined); // a new session reports only a camera it opens itself
   }
 
   function retry() {

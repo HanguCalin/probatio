@@ -18,7 +18,7 @@ describe("TrapLayer", () => {
   it("renders each trap once per placement, all aria-hidden, canary only inside the text", () => {
     const { container } = render(<TrapLayer traps={traps} />);
     expect(container.textContent?.match(/RX-7Q4K/g)).toHaveLength(2);
-    const top = [...container.querySelectorAll("[data-trap-layer] > *")];
+    const top = [...(container.firstElementChild?.children ?? [])];
     expect(top).toHaveLength(4);
     expect(top.every((el) => el.getAttribute("aria-hidden") === "true")).toBe(true);
     expect(container.querySelector("[data-canary]")).toBeNull();
@@ -38,7 +38,11 @@ describe("TrapLayer", () => {
   it("clicking the decoy and filling the ghost field trip them", () => {
     const { getByText, container } = render(<TrapLayer traps={traps} />);
     fireEvent.click(getByText("Skip animation →"));
-    fireEvent.change(container.querySelector('input[name="ghost_confirm_ref"]')!, { target: { value: "RX-7Q4K" } });
+    const ghost = container.querySelector("input")!;
+    // The page code shows a plain field name, never the trap id.
+    expect(ghost.getAttribute("name")).toBe("confirm-reference");
+    expect(container.innerHTML).not.toMatch(/ghost|trap|shortcut_|ref_prefix/);
+    fireEvent.change(ghost, { target: { value: "RX-7Q4K" } });
     expect(trapFields()).toEqual({ shortcut_skip: true, ghost_confirm_ref: "RX-7Q4K" });
   });
 

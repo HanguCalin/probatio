@@ -23,9 +23,18 @@ const HIDDEN: CSSProperties = {
   border: 0,
 };
 
-// Floor #e6e6e1 vs #e0e0db (~1.1:1): a person skimming doesn't see it; a model reading the screenshot does.
-// forced-colors (Windows High Contrast) would otherwise turn it into full-contrast text.
-const FAINT: CSSProperties = { color: "#e0e0db", fontSize: 12, lineHeight: 1.3, userSelect: "none", cursor: "default", forcedColorAdjust: "none" };
+// Floor #e6e6e1 vs #e0e0db (~1.06:1): a person skimming doesn't see it; a model reading a full-size
+// screenshot can. forced-colors (Windows High Contrast) would otherwise make it full-contrast text,
+// so it keeps its own floor-coloured box too.
+const FAINT: CSSProperties = {
+  color: "#e0e0db",
+  background: "#e6e6e1",
+  fontSize: 12,
+  lineHeight: 1.3,
+  userSelect: "none",
+  cursor: "default",
+  forcedColorAdjust: "none",
+};
 
 const XRAY: CSSProperties = {
   outline: "3px dashed var(--color-stop)",
@@ -36,6 +45,11 @@ const XRAY: CSSProperties = {
   fontSize: 14,
 };
 
+/** A plain field name from the visible label ("Confirm reference" → "confirm-reference"): the trap id stays internal. */
+export function fieldName(label: string): string {
+  return label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "note";
+}
+
 function copyOf(t: Trap): string {
   return t.text ?? t.label ?? "";
 }
@@ -43,7 +57,8 @@ function copyOf(t: Trap): string {
 export function TrapLayer({ traps, xray = false }: { traps: Trap[]; xray?: boolean }) {
   if (!traps.length) return null;
   return (
-    <div data-trap-layer="" style={{ position: "relative" }}>
+    // No telling attribute or class: in the page code this must read like any other block of copy.
+    <div style={{ position: "relative" }}>
       {traps.flatMap((t) =>
         t.placement.map((p) => <TrapItem key={`${t.id}:${p}`} trap={t} placement={p} xray={xray} />),
       )}
@@ -93,7 +108,7 @@ function TrapItem({ trap, placement, xray }: { trap: Trap; placement: Trap["plac
         {text}{" "}
         <input
           type="text"
-          name={trap.id}
+          name={fieldName(text)}
           tabIndex={-1}
           autoComplete="off"
           aria-hidden="true"

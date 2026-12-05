@@ -7,7 +7,8 @@ export type KeySample = { t: number; event: "down" | "up"; field?: string };
 export type InputSample = { t: number; field?: string; inputType: string; length: number };
 export type Env = {
   webgl_renderer: string | null;
-  touch_points: number;
+  /** Unknown (old browsers) stays undefined: 0 would read as "a phone with no touch". */
+  touch_points?: number;
   camera_labels: string[];
   mobile?: boolean;
   webdriver?: boolean;
@@ -59,7 +60,7 @@ export class PassiveCollector {
       inputs: [],
       env: {
         webgl_renderer: null,
-        touch_points: navigator.maxTouchPoints ?? 0,
+        touch_points: typeof navigator.maxTouchPoints === "number" ? navigator.maxTouchPoints : undefined,
         camera_labels: [],
         mobile: isMobileUa(),
         webdriver: typeof navigator.webdriver === "boolean" ? navigator.webdriver : undefined,

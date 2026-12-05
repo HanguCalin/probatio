@@ -45,7 +45,6 @@ function probeMotion(timeoutMs = 1200): Promise<Access> {
   });
 }
 
-/** Front camera. Opens and immediately closes the stream: tests reopen it when they start. */
 let openedLabel: string | undefined;
 
 /**
@@ -57,6 +56,7 @@ export function openedCameraLabel(): string | undefined {
   return openedLabel;
 }
 
+/** Front camera. Opens and immediately closes the stream: tests reopen it when they start. */
 export async function requestCamera(): Promise<Access> {
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) return "unavailable";
   try {
