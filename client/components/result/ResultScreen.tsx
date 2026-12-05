@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, finishSession, postSignals } from "@/lib/api/client";
 import type { FinishResponse, Session } from "@/lib/api/types";
 import { passiveFeatures, trapFields } from "@/lib/passive";
+import { PasskeyStep } from "./PasskeyStep";
 
 const DECISION: Record<FinishResponse["decision"], string> = {
   pass: "You're through",
@@ -54,6 +55,7 @@ export function ResultScreen({ session, onExpired }: { session: Session; onExpir
           <li key={r}>{r}</li>
         ))}
       </ul>
+      <PasskeyStep session={session} result={result} onUpdated={setResult} />
     </div>
   );
 }

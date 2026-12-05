@@ -8,6 +8,7 @@ import { resetTraps, setActiveTraps } from "@/lib/traps/store";
 import { TrapLayer } from "@/components/traps/TrapLayer";
 import { useXray } from "@/components/traps/useXray";
 import { resetPassive, setCameraLabel, startPassive } from "@/lib/passive";
+import { savedCredential } from "@/lib/passkey";
 import { ApiError, createSession, isMock, postResults, warmUp } from "@/lib/api/client";
 import { setMockOnly } from "@/lib/api/mock";
 import { isTestId } from "@/lib/api/plans";
@@ -29,7 +30,10 @@ function readUrl(): { actor: Actor; only: TestId | null } {
   return { actor: ACTORS.includes(a as Actor) ? (a as Actor) : "human", only: isTestId(only) ? only : null };
 }
 
-const sessionBody = (device: Device): CreateSessionBody => ({ trigger: "login", risk: "low", device, actor: readUrl().actor });
+const sessionBody = (device: Device): CreateSessionBody => {
+  const credential_id = savedCredential();
+  return { trigger: "login", risk: "low", device, actor: readUrl().actor, ...(credential_id ? { credential_id } : {}) };
+};
 
 type Gate = {
   name: string;
