@@ -1,0 +1,35 @@
+"""Session lookup shared by the routes: existence, nonce, expiry, finished state."""
+
+import hmac
+import uuid
+from datetime import timedelta
+
+from fastapi import HTTPException, Request
+
+from config import Settings
+from store import SessionRecord, Store, utcnow
+
+
+def get_store(request: Request) -> Store:
+    return request.app.state.store
+
+
+def get_cfg(request: Request) -> Settings:
+    return request.app.state.settings
+
+
+def load_session(store: Store, cfg: Settings, session_id: str, nonce: str, *, open_only: bool = True) -> SessionRecord:
+    try:
+        uuid.UUID(session_id)
+    except ValueError:
+        raise HTTPException(404, "session not found")
+    rec = store.get_session(session_id)
+    if rec is None:
+        raise HTTPException(404, "session not found")
+    if not hmac.compare_digest(rec.nonce.encode(), nonce.encode()):
+        raise HTTPException(403, "bad nonce")
+    if utcnow() - rec.created_at > timedelta(seconds=cfg.session_ttl_s):
+        raise HTTPException(410, "session expired")
+    if open_only and rec.finished_at is not None:
+        raise HTTPException(409, "session already finished")
+    return rec

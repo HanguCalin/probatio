@@ -1,0 +1,112 @@
+from models import TEST_NAMES, Trap
+from scoring import ScoreInput, family_scores, passive_signals, score, signal_for_test
+from tests.examples import AGENT_PASSIVE, BOT, BOT_PASSIVE, HUMAN, HUMAN_PASSIVE
+
+ALL = list(TEST_NAMES)
+CANARY_TRAP = Trap(id="ref_code", type="reference_code", text="… start with RX-7Q4K", canary="RX-7Q4K",
+                   placement=["faint_pixels", "hidden_dom"])
+GHOST = Trap(id="ghost_field", type="ghost_field", label="Confirm reference", placement=["hidden_dom"])
+
+
+def run(results, passive, risk="low", trap_fields=None, **kw):
+    return score(ScoreInput(risk=risk, planned_tests=ALL, results=results, passive=passive,
+                            trap_fields=trap_fields or {}, traps=[CANARY_TRAP, GHOST], **kw))
+
+
+def test_human_like_scores_over_90():
+    out = run(HUMAN, HUMAN_PASSIVE)
+    assert out.humanness > 0.90
+    assert out.decision == "pass"
+
+
+def test_bot_like_scores_under_60():
+    out = run(BOT, BOT_PASSIVE)
+    assert out.humanness < 0.60
+    assert out.decision == "escalate"
+
+
+def test_agent_that_skips_live_tests_never_gets_an_easy_pass():
+    out = run({}, AGENT_PASSIVE)
+    assert out.humanness < 0.60
+    assert out.decision in ("step_up", "escalate")
+
+
+def test_declined_tests_route_to_fallback_floor_even_with_a_good_score():
+    partial = {k: HUMAN[k] for k in ("pursuit", "light_move")}
+    out = run(partial, HUMAN_PASSIVE)
+    assert out.humanness >= 0.70
+    assert out.decision == "step_up"
+    assert any("fallback" in r for r in out.reasons)
+
+
+def test_each_test_signal_is_clipped():
+    for t in ALL:
+        assert -2 <= signal_for_test(t, HUMAN[t]).score <= 2
+        assert -2 <= signal_for_test(t, BOT[t]).score <= 2
+
+
+def test_no_stacking_within_a_family():
+    # webdriver (-2) + botd (-2) + software renderer (-0.75) are correlated: env must stay at -2, not -4.75
+    fams = family_scores(passive_signals(BOT_PASSIVE))
+    assert fams["env"] == -2.0
+    # Two good motor tests don't add up either.
+    fams = family_scores([signal_for_test("pursuit", HUMAN["pursuit"]), signal_for_test("mirror_hand", HUMAN["mirror_hand"])])
+    assert fams["motor"] == 2.0
+
+
+def test_client_total_capped_at_plus_3():
+    out = run(HUMAN, HUMAN_PASSIVE)
+    assert sum(out.families.values()) > 3
+    assert out.logit == 3.0
+
+
+def test_returning_device_prior_needs_its_passkey():
+    without = run(HUMAN, HUMAN_PASSIVE)
+    with_prior = run(HUMAN, HUMAN_PASSIVE, passkey_verified=True, returning_verified=True)
+    assert with_prior.logit == without.logit + 1
+
+
+def test_shortened_plan_without_passkey_steps_up():
+    out = score(ScoreInput(risk="low", planned_tests=["pursuit", "mirror_hand"],
+                           results={k: HUMAN[k] for k in ("pursuit", "mirror_hand")}, passive=HUMAN_PASSIVE,
+                           trap_fields={}, traps=[], requires_passkey=True))
+    assert out.decision == "step_up"
+
+
+def test_high_risk_needs_passkey_to_pass():
+    assert run(HUMAN, HUMAN_PASSIVE, risk="high").decision == "step_up"
+    assert run(HUMAN, HUMAN_PASSIVE, risk="high", passkey_verified=True).decision == "pass"
+
+
+def test_canary_anywhere_gives_trap_minus_2_and_step_up():
+    out = run(HUMAN, HUMAN_PASSIVE, trap_fields={"ref-input": "Invoice rx7q4k 2026"})
+    assert out.families["trap"] == -2.0
+    assert out.decision == "step_up"
+
+
+def test_canary_hidden_in_features_is_also_caught():
+    results = {**HUMAN, "pursuit": {**HUMAN["pursuit"], "note": "RX-7Q4K"}}
+    assert run(results, HUMAN_PASSIVE).families["trap"] == -2.0
+
+
+def test_ghost_field_filled_lowers_trap_family():
+    out = run(HUMAN, HUMAN_PASSIVE, trap_fields={"ghost_field": "12345"})
+    assert out.families["trap"] == -1.5
+    assert run(HUMAN, HUMAN_PASSIVE, trap_fields={"ghost_field": ""}).families["trap"] == 0
+
+
+def test_trap_family_can_only_lower():
+    assert run(HUMAN, HUMAN_PASSIVE).families["trap"] == 0
+
+
+def test_garbage_feature_values_earn_nothing():
+    junk = {t: {k: "lots" for k in HUMAN[t]} for t in ALL}
+    out = run(junk, {})
+    assert all(v == 0 for v in out.families.values())
+    assert out.humanness == 0.5
+
+
+def test_reasons_are_explainable_strings():
+    out = run(HUMAN, HUMAN_PASSIVE)
+    assert out.reasons and all(isinstance(r, str) for r in out.reasons)
+    assert any("Pursuit lag 182 ms" in r for r in out.reasons)
