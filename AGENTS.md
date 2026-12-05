@@ -28,6 +28,7 @@ Edit only the folders owned by the person you work for.
 | `client/lib/features/` | Tudor |
 | `server/` | Matei (frame streamer in `server/challenges.py`: Calin) |
 | `attacks/`, `analysis/` | Tudor |
+| `.github/` (CI workflows) | Calin |
 | `contracts/` | Shared: frozen (see §4) |
 | `docs/` | Shared: edit only when asked |
 
