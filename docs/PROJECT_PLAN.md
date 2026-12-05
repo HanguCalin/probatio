@@ -57,10 +57,10 @@ probatio/
 │   ├── lib/features/  pure JS feature modules                   owner: Tudor
 │   ├── app/play       player flow (QR entry)
 │   ├── app/stage      projector view: radars side by side, leaderboard, attack matrix
-│   └── app/bank       bank demo: agent request → push → step-up → passkey
+│   └── app/bank       bank demo: agent request → QR scan on the phone → step-up → passkey
 ├── server/            FastAPI + WebSocket + Neon (Postgres)     owner: Matei
 │   ├── session.py     sessions, nonces, test plans
-│   ├── challenges.py  random schedules, trap configs; noise-frame streamer (Calin)
+│   ├── challenges.py  random schedules, trap configs; noise-frame streamer
 │   ├── scoring.py     capped log-odds, decision tiers
 │   └── store.py       devices (passkey), results, leaderboard
 ├── attacks/           browser_use_agent.py, smart_bot.py, frame_diff.py, obs_replay.md   owner: Tudor
@@ -77,7 +77,7 @@ probatio/
 | Stage and bank demo | Next.js routes, Chart.js | Live radars, leaderboard, attack matrix, agent step-up scene, X-ray mode |
 | Attacks | browser-use, Playwright, OBS, OpenCV | Our own red team |
 
-- **HTTPS from hour 1.** Camera and motion sensors only work on secure pages. Cloudflare Tunnel or a Render/Fly deploy.
+- **HTTPS from hour 1.** Camera and motion sensors only work on secure pages. Cloudflare quick tunnels while building; free Vercel (client) + Render (server) for the demo.
 - **Own hotspot or router.** Venue Wi-Fi jitter would corrupt pursuit timing.
 - **Privacy by design.** Video, audio and face data stay on the device. Only timings and scores reach the server.
 
@@ -200,8 +200,8 @@ Calin carries the heaviest share. Matei and Tudor never need the frontend: they 
 
 | Person | Owns | Share |
 | --- | --- | --- |
-| **Calin** | Accounts and infra (Neon EU + 3 branches, GitHub, Cloudflare Tunnel / Render, LLM key (Anthropic, ~$7 prepaid in total), `.env.example`) · first draft of all contracts · the whole frontend · Motion-Noise Pursuit end to end (UI + frame streamer) · Light & Move and Hand Over Face end to end (UI + feature extraction) · trap rendering + X-ray mode · stage view, bank scene · integration, deploy, demo backups | ~50% |
-| **Matei** | Backend core: sessions, nonces, random test plans (colour schedules, gesture commands, rotation angles, trap configs) · scoring engine · database tables, migrations, seed script · passkey verification (py_webauthn) · canary check | ~25% |
+| **Calin** | Accounts and infra (Neon EU + 3 branches, GitHub, Cloudflare Tunnel, Vercel, LLM key (Anthropic, ~$7 prepaid in total), `.env.example`) · first draft of all contracts · the whole frontend · Motion-Noise Pursuit UI · Light & Move and Hand Over Face end to end (UI + feature extraction) · trap rendering + X-ray mode · stage view, bank scene · integration, client deploy, demo backups | ~50% |
+| **Matei** | Backend core: sessions, nonces, random test plans (colour schedules, gesture commands, rotation angles, trap configs) · scoring engine · database tables, migrations, seed script · passkey verification (py_webauthn) · canary check · pursuit frame streamer · server deploy (Render) | ~25% |
 | **Tudor** | Pure JS feature modules: `pursuit.js`, `mirrorHand.js`, `passive.js` · attacks: browser-use agent, Playwright smart bot, frame-differencing solver, OBS replay · trap wording pool · calibration notebook | ~25% |
 
 **Rule:** any change to `contracts/` is posted in the group chat and agreed by all three before merging.
@@ -211,9 +211,9 @@ Calin carries the heaviest share. Matei and Tudor never need the frontend: they 
 | Hours | Calin | Matei | Tudor |
 | --- | --- | --- | --- |
 | 0–1 | Accounts, repo access, contract drafts with Claude | Review API contract, FastAPI skeleton | Review feature contract, capture page skeleton |
-| 1–6 | App shell, HTTPS on real phones, camera + motion permissions, pursuit UI + frame streamer v1 (mock API) | Sessions, nonces, test plans, tables on `matei-dev` | `passive.js` + `pursuit.js` with synthetic-data tests |
+| 1–6 | App shell, HTTPS on real phones, camera + motion permissions, pursuit UI (mock stream, mock API) | Sessions, nonces, test plans, tables on `matei-dev` | `passive.js` + `pursuit.js` with synthetic-data tests |
 | **H6 checkpoint** | **Permissions work on iPhone and Android** | **`/docs` live with real endpoints** | **First modules pass tests** |
-| 6–12 | Light & Move (MediaPipe + sync features), pursuit on real API | Scoring engine, results API, canary check, seed script | `mirrorHand.js`, browser-use vs dummy page, frame-diff solver |
+| 6–12 | Light & Move (MediaPipe + sync features), pursuit on real API | Scoring engine, results API, canary check, seed script, pursuit frame streamer, Render deploy config | `mirrorHand.js`, browser-use vs dummy page, frame-diff solver |
 | **H12 checkpoint** | **One test + passive layer → score → radar, end to end** | | |
 | 12–16 | Hand Over Face (laptop first), Mirror Hand UI, trap rendering. Sleep in shifts | Passkeys, returning-device rule, fallback floor | Playwright smart bot, OBS replay, trap wording pool |
 | 16–18 | Integrate Tudor's modules, stage view | Apply calibrated weights | Calibration: everyone plays 5×, each bot runs 5×; attack matrix |

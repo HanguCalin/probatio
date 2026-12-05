@@ -64,7 +64,7 @@ Owners fill these in when their folder is set up.
 
 ## 8. Design rules (from our decisions)
 
-- The server randomises every stimulus (paths, colours, commands, angles, traps); the client never receives the answer.
+- The server randomises every stimulus (paths, colours, commands, angles, traps); the client never receives the answer during the test (the pursuit path arrives only after the last frame, DECISIONS #24).
 - Scoring: within a family, strongest positive + strongest negative signal, clipped to [−2, +2]; cap the client total at +3. Never sum correlated signals, and never let a good signal hide bot evidence.
 - A missing or declined test routes to the fallback floor (passkey + lower limit), never to an easy pass.
 - Never hard-block a user: pass, step up, or escalate.

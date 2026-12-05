@@ -48,6 +48,9 @@ Full material in `docs/research/`: the ranked shortlist report, the prior-art ca
 | 20 | Passkey calls bound to the session (`session_id` + `nonce`); `trap_fields` meaning fixed; optional `nickname`; `landmark_glitch: true` = bad; touch devices send mouse features as `null` | Clarifications from PR #4 |
 | 21 | **Canary → human step-up**, not escalation | A human using an AI assistant trips the canary too |
 | 22 | "Fewer tests for low-risk sessions": later, after H12 | Scope |
+| 23 | **Work split update:** the pursuit frame streamer (`server/challenges.py`) and the Render server deploy move from Calin to Matei. Calin keeps the pursuit client UI, the Vercel client deploy and the production secrets | Matei's backend checklist was done and CI green; Calin carried ~50% |
+| 24 | **The pursuit path reaches the client only after the last frame** (JSON end message, one stream per session); during the test the client gets only noise frames | `pursuit.js` computes the features on the client and needs the path. Trade-offs: a dropped stream is not retried (Wi-Fi drop → fallback floor, never a block); client features can be faked, so they stay capped |
+| 25 | **Bank scene: the phone joins by QR scan**, not a push notification; two sessions (agent on the laptop, customer on the phone) | No push service needed; an agent caught in its own session can never reach `pass` (contracts §6) |
 
 ## 4. Ideas considered and parked
 
@@ -60,7 +63,7 @@ Full material in `docs/research/`: the ranked shortlist report, the prior-art ca
 
 - [ ] **UI style:** Calin is choosing it. Direction discussed: 2080 "border control" booth (dark, one neon accent, monospace HUD, result as a passport stamp, glitch on "SYNTHETIC DETECTED", reduced-motion mode, no strobing)
 - [ ] **Demo script:** deferred; draft exists in chat history (judge plays → bots fail → smart bot partly wins → leaderboard + false positives → bank finale)
-- [ ] **Contracts:** Calin drafts `contracts/README.md` in step 0
+- [x] **Contracts:** v2 agreed and merged (PRs #9, #10)
 - [ ] **Verify before citing:** MVCAP (arXiv 2609.27461), the EBA quote on SCA and authorised fraud, World/BayLDA case status, Neon free-tier limits
 - [ ] Search Devpost and the web for the name and the idea before committing
 - [ ] Check hackathon rules on pre-written code
