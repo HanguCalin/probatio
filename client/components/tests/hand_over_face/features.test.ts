@@ -118,6 +118,15 @@ describe("hand over face features", () => {
     expect(onset).toBeLessThan(1300);
   });
 
+  it("a resting hand missed in the last frame before the command is still not an onset", () => {
+    const fs = frames(-500, 3000, (t, i) => ({
+      face: face({ i }),
+      hands: t > -40 && t < 0 ? [] : [hand(boxAround({ x: 0.85 + 0.01 * noise(i, 1), y: 0.85 }, 0.2, 0.22))],
+    }));
+    expect(fs.some((f) => f.t < 0 && f.t > -40 && f.hands.length === 0)).toBe(true);
+    expect(commandOnset(fs, win("touch_nose"))).toBeNull();
+  });
+
   it("touching the nose: fingertip near the nose tip counts, onset when the hand shows up", () => {
     const fs = frames(-500, 3000, (t, i) => {
       if (t < 400) return { face: face({ i }), hands: [] };
@@ -155,6 +164,11 @@ describe("hand over face features", () => {
     expect(gesturePerformed(reversed, win("turn_head_left_right"))).toBe(false);
     const tiny = frames(-500, 3000, (t, i) => ({ face: face({ yaw: yawPath(t, 0.3), i }), hands: [] }));
     expect(gesturePerformed(tiny, win("turn_head_left_right"))).toBe(false);
+  });
+
+  it("head turn: a single noisy frame each way is not a turn", () => {
+    const fs = frames(-500, 3000, (t, i) => ({ face: face({ yaw: i === 30 ? 0.2 : i === 50 ? -0.2 : 0, i }), hands: [] }));
+    expect(gesturePerformed(fs, win("turn_head_left_right"))).toBe(false);
   });
 
   it("head turn measures from the user's starting yaw, not from zero", () => {

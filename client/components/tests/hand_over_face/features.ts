@@ -69,6 +69,8 @@ export const NOSE_RADIUS = 0.25;
 const HOLD = 2;
 const HOLD_FINGERS = 3;
 const BASELINE_MS = 300;
+/** Onset: hands seen in this span before the command count as "already there" (one missed frame can't fake an onset). */
+const START_HANDS_MS = 250;
 
 // landmark_glitch thresholds: deliberately strict (false unless the evidence is clear).
 // The frozen-face rule is calibrated on synthetic data only: tighten, never loosen, until real covers are logged.
@@ -156,11 +158,12 @@ function onsetIn(ctx: readonly Ctx[], w: CommandWindow): number | null {
     const hit = firstHeld(inW, (f) => f.face !== null && Math.abs(f.face.yaw - base) > YAW_ONSET, HOLD);
     return hit ? hit.t - w.t0 : null;
   }
-  // Hands as they were when the command appeared: the last frame before it, else the window's first frame.
-  const before = ctx.filter((f) => f.t < w.t0);
-  const startFrame = before.length ? before[before.length - 1] : inW[0];
-  if (!startFrame) return null;
-  const startCenters = startFrame.hands.map((h) => boxCenter(h.box));
+  // Hands as they were when the command appeared: every hand seen in the last START_HANDS_MS before it,
+  // else (no frames there) in the window's first frame.
+  const before = ctx.filter((f) => f.t < w.t0 && f.t >= w.t0 - START_HANDS_MS);
+  const startFrames = before.length ? before : inW.slice(0, 1);
+  if (startFrames.length === 0) return null;
+  const startCenters = startFrames.flatMap((f) => f.hands.map((h) => boxCenter(h.box)));
   const hit = firstHeld(
     inW,
     (f) => {
@@ -214,8 +217,11 @@ function performedIn(ctx: readonly Ctx[], w: CommandWindow): boolean {
     case "turn_head_left_right": {
       const base = baselineYaw(ctx, w);
       if (base === null) return false;
-      const leftAt = inW.findIndex((f) => f.face !== null && f.face.yaw - base >= YAW_TURN);
-      return leftAt >= 0 && inW.slice(leftAt + 1).some((f) => f.face !== null && f.face.yaw - base <= -YAW_TURN);
+      // Each way held for HOLD frames, left first: one noisy frame is not a turn.
+      const left = firstHeld(inW, (f) => f.face !== null && f.face.yaw - base >= YAW_TURN, HOLD);
+      if (!left) return false;
+      const after = inW.slice(inW.indexOf(left) + HOLD);
+      return firstHeld(after, (f) => f.face !== null && f.face.yaw - base <= -YAW_TURN, HOLD) !== null;
     }
   }
 }

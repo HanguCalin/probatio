@@ -137,9 +137,36 @@ describe("HandOverFace", () => {
     expect(onSkip).toHaveBeenCalledTimes(1);
   });
 
-  it("only unknown commands: skips straight away", () => {
+  it("only unknown commands: a notice, then skip", async () => {
     const { onSkip } = setup(["wave_hello"]);
+    expect(screen.getByRole("status").textContent).toContain("isn't available");
+    expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(3000));
     expect(onSkip).toHaveBeenCalledTimes(1);
+  });
+
+  it("malformed params (no commands): renders, shows the skip button, skips once", async () => {
+    const onSkip = vi.fn();
+    render(
+      <HandOverFace params={{} as never} session={session} device="laptop" reducedMotion={false} onComplete={vi.fn()} onSkip={onSkip} />,
+    );
+    fireEvent.click(screen.getByTestId("test-skip-btn"));
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(onSkip).toHaveBeenCalledTimes(1);
+  });
+
+  it("camera opens but never delivers a frame: after the timeout, a friendly line, then skip; the late stream is stopped", async () => {
+    let resolveCamera: (s: unknown) => void = () => {};
+    vision.startCamera.mockReturnValue(new Promise((r) => (resolveCamera = r)));
+    const { onSkip } = setup();
+    start();
+    await act(() => vi.advanceTimersByTimeAsync(10_500));
+    expect(screen.getByRole("status").textContent).toContain("couldn't open the camera");
+    await act(async () => resolveCamera(vision.stream));
+    expect(vision.stopCamera.mock.calls.some((c) => c[0] === vision.stream)).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(onSkip).toHaveBeenCalledTimes(1);
+    expect(vision.startFrameLoop).not.toHaveBeenCalled();
   });
 
   it("unmounting mid-test stops the camera and loop and calls nothing", async () => {

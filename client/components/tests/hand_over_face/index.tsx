@@ -19,6 +19,8 @@ import { summarizeFrame } from "./summarize";
 
 const COMMAND_MS = 3000;
 const LOAD_TIMEOUT_MS = 30_000;
+/** A camera that opens but never delivers a frame: give up after this long. */
+const CAMERA_TIMEOUT_MS = 10_000;
 const FIND_FACE_MS = 8000;
 const FACE_FRAMES_TO_START = 3;
 const FAIL_SHOW_MS = 2500;
@@ -39,6 +41,7 @@ const FAIL = {
   cameraLost: "The camera stopped, so we'll skip this one.",
   models: "This check couldn't load on this connection, so we'll skip it.",
   noFace: "We couldn't see a face, so we'll skip this one.",
+  noCommands: "This check isn't available right now, so we'll skip it.",
 } as const;
 
 type Phase = "intro" | "preparing" | "finding" | "running" | "failed";
@@ -49,7 +52,9 @@ const loadLandmarkers = () => Promise.all([loadFaceLandmarker(), loadHandLandmar
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export default function HandOverFace({ params, device, onComplete, onSkip }: TestProps<"hand_over_face">) {
-  const commands = useMemo(() => params.commands.filter(isCommand), [params.commands]);
+  // Defensive: a malformed plan (missing or non-array commands) must still render the skip button.
+  const raw = params?.commands;
+  const commands = useMemo(() => (Array.isArray(raw) ? raw : []).filter(isCommand), [raw]);
   const [phase, setPhase] = useState<Phase>("intro");
   const [current, setCurrent] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState(COMMAND_MS / 1000);
@@ -94,9 +99,11 @@ export default function HandOverFace({ params, device, onComplete, onSkip }: Tes
     return teardown;
   }, [teardown]);
 
-  // No command this client knows (contract drift): nothing to show, so skip.
+  // No command this client knows (malformed plan or contract drift): a notice, then skip.
   useEffect(() => {
-    if (commands.length === 0) settle(null);
+    if (commands.length > 0) return;
+    const id = window.setTimeout(() => settle(null), FAIL_SHOW_MS);
+    return () => window.clearTimeout(id);
   }, [commands.length, settle]);
 
   /** Friendly line for a moment, then skip (never a block). */
@@ -120,8 +127,9 @@ export default function HandOverFace({ params, device, onComplete, onSkip }: Tes
 
     const models = withTimeout(loadLandmarkers(), LOAD_TIMEOUT_MS);
     models.catch(() => {}); // handled below; avoids an unhandled rejection if the camera fails first
+    const camera = startCamera(video, "user");
     try {
-      const stream = await startCamera(video, "user");
+      const stream = await withTimeout(camera, CAMERA_TIMEOUT_MS);
       if (r.aborted) return stopCamera(stream, video);
       r.stream = stream;
       // The camera can drop mid-test (unplugged, taken by another app): skip rather than score the silence.
@@ -129,6 +137,7 @@ export default function HandOverFace({ params, device, onComplete, onSkip }: Tes
         if (!r.aborted) fail(FAIL.cameraLost);
       });
     } catch {
+      camera.then((late) => stopCamera(late, video), () => {}); // a stream that shows up after the timeout
       if (!r.aborted) fail(FAIL.camera);
       return;
     }
@@ -204,17 +213,20 @@ export default function HandOverFace({ params, device, onComplete, onSkip }: Tes
   const command = commands[current];
   const live = phase === "preparing" || phase === "finding" || phase === "running";
   const status =
-    phase === "preparing"
+    commands.length === 0
+      ? FAIL.noCommands
+      : phase === "preparing"
       ? "Getting the camera ready. This can take a few seconds on slow Wi-Fi."
       : phase === "finding"
         ? "Look at the camera so your whole face is in view."
         : phase === "failed"
           ? failure
           : "";
+  const notice = commands.length === 0 || phase === "failed";
 
   return (
     <div className="flex flex-col gap-4">
-      {phase === "intro" && (
+      {phase === "intro" && commands.length > 0 && (
         <div className="border-2 border-graphite bg-panel px-4 py-3 text-[16px] leading-snug">
           <p>Each instruction stays up for {COMMAND_MS / 1000} seconds. Keep your face where the camera can see it.</p>
           <p className="mt-2 flex items-center gap-2 text-[15px] text-muted">
@@ -227,7 +239,7 @@ export default function HandOverFace({ params, device, onComplete, onSkip }: Tes
       {/* Always mounted, so screen readers announce each new line (and each instruction). */}
       <div role="status">
         {status && (
-          <p className={phase === "failed" ? "border-2 border-graphite bg-panel px-4 py-3 text-[16px] leading-snug" : "text-[17px]"}>
+          <p className={notice ? "border-2 border-graphite bg-panel px-4 py-3 text-[16px] leading-snug" : "text-[17px]"}>
             {status}
           </p>
         )}
@@ -265,7 +277,7 @@ export default function HandOverFace({ params, device, onComplete, onSkip }: Tes
         <figcaption className="mt-1 text-[15px] text-muted">Mirror view. It never leaves this {device}.</figcaption>
       </figure>
 
-      {phase === "intro" && (
+      {phase === "intro" && commands.length > 0 && (
         <button
           type="button"
           onClick={start}
