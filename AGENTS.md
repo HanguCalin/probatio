@@ -33,6 +33,8 @@ Edit only the folders owned by the person you work for.
 | `contracts/` | Shared: frozen (see §4) |
 | `docs/` | Shared: edit only when asked |
 
+An owner can hand named files to someone else for one task. The hand-off is written in `docs/TASKS.md` (who, which files, which task); only those files, only for that task.
+
 ## 4. Contracts are frozen
 
 Never change anything in `contracts/` (endpoints, field names, feature keys, `data-testid`s, trap format) unless your user explicitly says the team agreed. Write proposed changes in the handoff instead. This rule is what lets three people work in parallel.
