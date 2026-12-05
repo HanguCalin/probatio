@@ -1,5 +1,6 @@
 """GET /sessions/{id} (status poll) and GET /stage (projector data): contracts/README.md §1."""
 
+import json
 import uuid
 from datetime import timedelta
 
@@ -20,7 +21,8 @@ def age(store, s, hours=1):
 def test_status_open_then_finished(client):
     s = new_session(client)
     r = status(client, s)
-    assert r.status_code == 200 and r.json() == {"status": "open"}      # no humanness/decision keys while open
+    # Open: exactly the plan and traps of the POST /sessions response, no humanness/decision keys.
+    assert r.status_code == 200 and r.json() == {"status": "open", "plan": s["plan"], "traps": s["traps"]}
     out = play(client, s, HUMAN, HUMAN_PASSIVE)
     assert status(client, s).json() == {"status": "finished", "humanness": out["humanness"],
                                         "decision": out["decision"]}
@@ -56,6 +58,31 @@ def test_status_finished_wins_over_expired(client, store):
     age(store, s)
     assert status(client, s).json() == {"status": "finished", "humanness": out["humanness"],
                                         "decision": out["decision"]}
+
+
+def test_join_never_exposes_the_seed_or_a_canary_field(client, store):
+    # A laptop plan (pursuit + hand_over_face + mirror_hand) and a phone plan (pursuit + light_move): the phone
+    # joins session B by its id and nonce (contracts §6) and must get nothing the POST response withholds.
+    for device in ("phone", "laptop", None):
+        s = new_session(client, **({"device": device} if device else {}))
+        rec = store.get_session(s["session_id"])
+        assert any("seed" in st["params"] for st in rec.plan)          # the stored plan has it...
+        body = status(client, s).json()
+        text = json.dumps(body)
+        assert "seed" not in text and all("seed" not in st["params"] for st in body["plan"])   # ...never sent
+        assert all("canary" not in t for t in body["traps"])
+        canaries = [t["canary"] for t in rec.traps if t.get("canary")]
+        assert canaries and all(c in text for c in canaries)   # the canary is only inside the copy, like POST
+        assert body["plan"] == s["plan"] and body["traps"] == s["traps"]
+
+
+def test_join_fields_only_while_open(client, store):
+    finished = new_session(client)
+    play(client, finished, HUMAN, HUMAN_PASSIVE)
+    assert set(status(client, finished).json()) == {"status", "humanness", "decision"}
+    expired = new_session(client)
+    age(store, expired)
+    assert status(client, expired).json() == {"status": "expired"}
 
 
 def test_status_errors(client, store):

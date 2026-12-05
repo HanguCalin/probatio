@@ -135,7 +135,8 @@ def test_calibrate_cli_on_postgres(pg_client, pg_url, tmp_path, capsys):
 def test_status_and_stage_on_postgres(pg_client, pg_url):
     import psycopg
     a = new_session(pg_client, actor="human", nickname="pg-stage-a")
-    assert pg_client.get(f"/sessions/{a['session_id']}", params={"nonce": a["nonce"]}).json() == {"status": "open"}
+    assert pg_client.get(f"/sessions/{a['session_id']}", params={"nonce": a["nonce"]}).json() == {
+        "status": "open", "plan": a["plan"], "traps": a["traps"]}     # what the phone joins with (contracts §6)
     out_a = play(pg_client, a, HUMAN, HUMAN_PASSIVE)
     play(pg_client, new_session(pg_client, nickname="pg-stage-unlabelled"), HUMAN, HUMAN_PASSIVE)
     out_b = play(pg_client, new_session(pg_client, actor="replay", nickname="pg-stage-b"), BOT, BOT_PASSIVE)

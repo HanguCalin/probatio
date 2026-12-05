@@ -216,7 +216,7 @@ def test_stream_does_not_block_other_requests(store):
             ws.receive_bytes()
             t0 = time.perf_counter()
             assert c.get("/health").json() == {"ok": True}
-            assert c.get(f"/sessions/{s['session_id']}", params={"nonce": s["nonce"]}).json() == {"status": "open"}
+            assert c.get(f"/sessions/{s['session_id']}", params={"nonce": s["nonce"]}).json()["status"] == "open"
             assert time.perf_counter() - t0 < 3               # not after the 10 s stream (a blocking sleep would wait)
 
 
