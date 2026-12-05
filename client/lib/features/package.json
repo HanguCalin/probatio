@@ -1,0 +1,14 @@
+{
+  "name": "@probatio/features",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Pure JS feature modules for Probatio (no DOM). Runs in the browser and in Node.",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "vitest": "^3.2.0"
+  }
+}

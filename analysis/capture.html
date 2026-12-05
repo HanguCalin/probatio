@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Probatio capture page</title>
+  <style>
+    :root { --bg: #0b0d12; --panel: #141821; --line: #2a3140; --text: #e8ecf3; --muted: #8b95a8; --accent: #3ee6c1; --warn: #ffb454; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    main { max-width: 900px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+    h1 { font-size: 1.3rem; margin: 0; }
+    h2 { font-size: 1.05rem; margin: 0 0 8px; }
+    section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; position: relative; }
+    p, li { color: var(--muted); }
+    label { display: grid; gap: 4px; font-size: 0.9rem; color: var(--muted); }
+    input, select { font: inherit; padding: 10px 12px; min-height: 44px; border-radius: 8px; border: 1px solid var(--line); background: #0e1118; color: var(--text); }
+    button { font: inherit; font-weight: 650; min-height: 44px; padding: 10px 16px; border-radius: 8px; border: 1px solid var(--accent); background: transparent; color: var(--accent); cursor: pointer; }
+    button.primary { background: var(--accent); color: #062019; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+    .stage { width: min(512px, 100%); aspect-ratio: 1; display: block; margin: 8px 0; border-radius: 8px; border: 1px solid var(--line); image-rendering: pixelated; touch-action: none; background: #000; }
+    .status { font-family: ui-monospace, Menlo, monospace; font-size: 0.85rem; color: var(--warn); }
+    pre { background: #0e1118; border: 1px solid var(--line); border-radius: 8px; padding: 10px; overflow-x: auto; font-size: 0.8rem; color: #cfe; }
+    .form { display: grid; gap: 10px; max-width: 420px; }
+    /* Trap rendering: visually hidden (still in the page code) and faint pixels (barely above the background). */
+    .trap-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+    .trap-faint { color: #1b1f2a; font-size: 0.8rem; user-select: none; } /* a few levels above the #141821 panel: hard for people to see, still in a screenshot */
+    .trap-ghost { position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; }
+    .xray .trap-hidden, .xray .trap-ghost { position: static !important; width: auto; height: auto; clip: auto; clip-path: none; left: auto; outline: 1px dashed #ff4f9a; color: #ff9ac4; }
+    .xray .trap-faint { color: #ff9ac4; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Probatio capture page</h1>
+    <p>Records your movements for calibration. Nothing leaves this device: you download the JSON yourself. Raw files go in <code>analysis/data/</code> (git-ignored) and are deleted after the event.</p>
+    <div class="row">
+      <label>Nickname <input id="nickname" value="tudor" autocomplete="off" /></label>
+      <label>Actor
+        <select id="actor">
+          <option value="human">human</option>
+          <option value="browser_use">browser_use</option>
+          <option value="smart_bot">smart_bot</option>
+          <option value="replay">replay</option>
+        </select>
+      </label>
+      <button type="button" id="motionBtn">Enable motion sensors</button>
+      <label style="flex-direction:row; display:flex; gap:6px; align-items:center;"><input type="checkbox" id="xray" style="min-height:auto" /> X-ray (show traps)</label>
+    </div>
+  </header>
+
+  <section>
+    <h2>1. Motion-Noise Pursuit (10 s)</h2>
+    <p>Follow the shape with your mouse or finger. In noise mode it is visible only while it moves.</p>
+    <div class="row">
+      <button type="button" class="primary" data-testid="start-btn" id="pursuitStart">Start pursuit</button>
+      <label style="flex-direction:row; display:flex; gap:6px; align-items:center;"><input type="checkbox" id="easyMode" style="min-height:auto" /> Easy mode (visible dot)</label>
+      <span class="status" id="pursuitStatus">ready</span>
+    </div>
+    <canvas id="pursuitCanvas" class="stage" width="256" height="256" data-testid="pursuit-area"></canvas>
+  </section>
+
+  <section>
+    <h2>2. Mirror Hand (20 s)</h2>
+    <p>Trace the loop with the cursor. After 5 s the cursor turns by a hidden angle; after 15 s it goes back to normal. On a laptop click the canvas to capture the mouse (Esc releases it); on a phone drag with your finger.</p>
+    <div class="row">
+      <button type="button" class="primary" id="mirrorStart">Start Mirror Hand</button>
+      <span class="status" id="mirrorStatus">ready</span>
+    </div>
+    <canvas id="mirrorCanvas" class="stage" width="512" height="512"></canvas>
+  </section>
+
+  <section id="formSection">
+    <h2>3. Payment form (passive signals + agent traps)</h2>
+    <p>Fill it in as you normally would.</p>
+    <form class="form" id="payForm" autocomplete="off">
+      <div id="trapSlotTop"></div>
+      <label>Amount (€) <input data-testid="amount-input" name="amount" inputmode="decimal" /></label>
+      <label>Recipient IBAN <input data-testid="iban-input" name="iban" /></label>
+      <label>Payment reference <input data-testid="ref-input" name="ref" /></label>
+      <div id="trapSlotBottom"></div>
+      <button type="submit" class="primary" data-testid="submit-btn">Confirm payment</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>4. Result</h2>
+    <div class="row">
+      <button type="button" data-testid="test-next-btn" id="computeBtn">Compute features</button>
+      <button type="button" class="primary" id="downloadBtn">Download JSON</button>
+    </div>
+    <pre data-testid="result-card" id="resultCard">No data yet.</pre>
+  </section>
+</main>
+
+<script type="module">
+  import { extractPursuitFeatures } from '../client/lib/features/pursuit.js';
+  import { extractMirrorHandFeatures } from '../client/lib/features/mirrorHand.js';
+  import { extractPassiveFeatures } from '../client/lib/features/passive.js';
+  import { makeTargetPath, makeMirrorPath, mirrorPhases, makeRng } from '../client/lib/features/synthetic.js';
+
+  const $ = id => document.getElementById(id);
+  const record = {
+    meta: { started_at: new Date().toISOString(), user_agent: navigator.userAgent, screen: [screen.width, screen.height], dpr: devicePixelRatio },
+    pursuit: null,
+    mirror_hand: null,
+    passive: { pointer: [], keys: [], inputs: [], env: {} },
+    motion: [],
+    traps: { shown: [], clicked: new Set(), trap_fields: {}, tripped: [], canary_found: null },
+    features: {}
+  };
+  const T0 = performance.now();
+  const now = () => Math.round((performance.now() - T0) * 10) / 10;
+  const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
+
+  /* ---------------- Passive collectors (whole page) ---------------- */
+  const fieldOf = el => (el && el.closest && el.closest('[data-testid],[name]')) ? (el.closest('[data-testid]')?.dataset.testid || el.name) : undefined;
+  addEventListener('pointermove', e => record.passive.pointer.push({ t: now(), x: Math.round(e.clientX), y: Math.round(e.clientY), type: e.pointerType, event: 'move' }), { passive: true });
+  addEventListener('pointerdown', e => record.passive.pointer.push({ t: now(), x: Math.round(e.clientX), y: Math.round(e.clientY), type: e.pointerType, event: 'down' }), { passive: true });
+  addEventListener('pointerup', e => record.passive.pointer.push({ t: now(), x: Math.round(e.clientX), y: Math.round(e.clientY), type: e.pointerType, event: 'up' }), { passive: true });
+  addEventListener('keydown', e => record.passive.keys.push({ t: now(), event: 'down', field: fieldOf(e.target) }), true);
+  addEventListener('keyup', e => record.passive.keys.push({ t: now(), event: 'up', field: fieldOf(e.target) }), true);
+  addEventListener('input', e => record.passive.inputs.push({ t: now(), field: fieldOf(e.target), inputType: e.inputType || '', length: (e.target.value || '').length }), true);
+
+  async function collectEnv() {
+    const env = { touch_points: navigator.maxTouchPoints ?? null, webdriver: navigator.webdriver === true, botd: null };
+    env.mobile = navigator.userAgentData ? navigator.userAgentData.mobile : /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+    try {
+      const gl = document.createElement('canvas').getContext('webgl');
+      const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+      env.webgl_renderer = gl ? (ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) : null;
+    } catch { env.webgl_renderer = null; }
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      env.camera_labels = devices.filter(d => d.kind === 'videoinput').map(d => d.label); // empty labels before camera permission
+    } catch { env.camera_labels = []; }
+    record.passive.env = env;
+  }
+  collectEnv();
+
+  $('motionBtn').addEventListener('click', async () => {
+    // iOS: must be called directly inside the tap handler
+    try {
+      if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+        const r = await DeviceMotionEvent.requestPermission();
+        if (r !== 'granted') { $('motionBtn').textContent = 'Motion denied'; return; }
+      }
+      addEventListener('devicemotion', e => {
+        const a = e.accelerationIncludingGravity || {};
+        if (record.motion.length < 20000) record.motion.push({ t: now(), ax: a.x, ay: a.y, az: a.z });
+      });
+      $('motionBtn').textContent = 'Motion on';
+      $('motionBtn').disabled = true;
+    } catch { $('motionBtn').textContent = 'Motion unavailable'; }
+  });
+
+  $('xray').addEventListener('change', e => document.body.classList.toggle('xray', e.target.checked));
+
+  /* ---------------- 1. Pursuit: 1-bit noise, shape visible only by motion ---------------- */
+  const pc = $('pursuitCanvas');
+  const pctx = pc.getContext('2d');
+  const N = 256, R = 18;
+  function noiseBits(rng, n) { const b = new Uint8Array(n); for (let i = 0; i < n; i++) b[i] = rng() < 0.5 ? 1 : 0; return b; }
+
+  function drawIdle() { pctx.fillStyle = '#000'; pctx.fillRect(0, 0, N, N); }
+  drawIdle();
+
+  $('pursuitStart').addEventListener('click', () => {
+    const seed = randomSeed();
+    const path = makeTargetPath(seed);
+    const rng = makeRng(seed ^ 0x5bd1e995);
+    const bg = noiseBits(rng, N * N);          // static background noise
+    const tex = noiseBits(rng, (2 * R + 1) ** 2); // texture that moves with the shape
+    const img = pctx.createImageData(N, N);
+    const easy = $('easyMode').checked;
+    const target = [];
+    const pointer = [];
+    const start = performance.now();
+    let lastFrame = -Infinity;
+    $('pursuitStatus').textContent = 'running…';
+    $('pursuitStart').disabled = true;
+
+    const onMove = e => {
+      const r = pc.getBoundingClientRect();
+      pointer.push({ t: Math.round((performance.now() - start) * 10) / 10, x: ((e.clientX - r.left) / r.width) * N, y: ((e.clientY - r.top) / r.height) * N, type: e.pointerType, event: 'move' });
+    };
+    pc.addEventListener('pointermove', onMove);
+
+    function frame() {
+      const t = performance.now() - start;
+      if (t >= path.durationMs) {
+        pc.removeEventListener('pointermove', onMove);
+        record.pursuit = { seed, easy, target, pointer };
+        record.features.pursuit = extractPursuitFeatures({ target, pointer }, { diagnostics: true });
+        $('pursuitStatus').textContent = 'done: ' + JSON.stringify(record.features.pursuit);
+        $('pursuitStart').disabled = false;
+        drawIdle();
+        return;
+      }
+      if (t - lastFrame >= 1000 / 30) { // ~30 fps like the server stream
+        lastFrame = t;
+        const p = path.at(t);
+        target.push({ t: Math.round(t * 10) / 10, x: p.x, y: p.y });
+        const d = img.data;
+        // ~2% background flicker so plain frame differencing is not perfectly clean
+        for (let k = 0; k < 1300; k++) { const i = Math.floor(rng() * N * N); bg[i] ^= 1; }
+        for (let i = 0; i < N * N; i++) { const v = bg[i] ? 255 : 0; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
+        const cx = Math.round(p.x), cy = Math.round(p.y);
+        for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+          if (dx * dx + dy * dy > R * R) continue;
+          const x = cx + dx, y = cy + dy;
+          if (x < 0 || y < 0 || x >= N || y >= N) continue;
+          const v = easy ? 255 : (tex[(dy + R) * (2 * R + 1) + dx + R] ? 255 : 0);
+          const i = (y * N + x) * 4;
+          d[i] = easy ? 62 : v; d[i + 1] = easy ? 230 : v; d[i + 2] = easy ? 193 : v;
+        }
+        pctx.putImageData(img, 0, 0);
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  });
+
+  /* ---------------- 2. Mirror Hand ---------------- */
+  const mc = $('mirrorCanvas');
+  const mctx = mc.getContext('2d');
+  const SCALE = mc.width / 256;
+  let mirrorRun = null;
+
+  function drawMirror(path, cur) {
+    mctx.fillStyle = '#0e1118'; mctx.fillRect(0, 0, mc.width, mc.height);
+    mctx.strokeStyle = '#3a4560'; mctx.lineWidth = 14; mctx.lineJoin = 'round';
+    mctx.beginPath(); path.forEach((p, i) => i ? mctx.lineTo(p.x * SCALE, p.y * SCALE) : mctx.moveTo(p.x * SCALE, p.y * SCALE)); mctx.stroke();
+    if (cur) { mctx.fillStyle = '#3ee6c1'; mctx.beginPath(); mctx.arc(cur.x * SCALE, cur.y * SCALE, 7, 0, Math.PI * 2); mctx.fill(); }
+  }
+  drawMirror(makeMirrorPath(1), null);
+
+  function moveMirror(dx, dy) {
+    if (!mirrorRun) return;
+    const t = performance.now() - mirrorRun.start;
+    const ph = mirrorRun.phases.find(p => t >= p.t0 && t < p.t1);
+    const th = ph ? (ph.angle_deg * Math.PI) / 180 : 0;
+    const rx = dx * Math.cos(th) - dy * Math.sin(th);
+    const ry = dx * Math.sin(th) + dy * Math.cos(th);
+    const c = mirrorRun.cursorPos;
+    c.x = Math.max(0, Math.min(256, c.x + rx / SCALE * (mc.width / mc.getBoundingClientRect().width)));
+    c.y = Math.max(0, Math.min(256, c.y + ry / SCALE * (mc.height / mc.getBoundingClientRect().height)));
+    mirrorRun.cursor.push({ t: Math.round(t * 10) / 10, x: c.x, y: c.y });
+  }
+
+  mc.addEventListener('click', () => { if (mirrorRun && mc.requestPointerLock && matchMedia('(pointer: fine)').matches) mc.requestPointerLock(); });
+  mc.addEventListener('mousemove', e => { if (document.pointerLockElement === mc) moveMirror(e.movementX, e.movementY); });
+  let lastTouch = null;
+  mc.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') lastTouch = { x: e.clientX, y: e.clientY }; });
+  mc.addEventListener('pointermove', e => {
+    if (e.pointerType === 'mouse' || !lastTouch) return;
+    moveMirror(e.clientX - lastTouch.x, e.clientY - lastTouch.y);
+    lastTouch = { x: e.clientX, y: e.clientY };
+  });
+  mc.addEventListener('pointerup', () => { lastTouch = null; });
+
+  $('mirrorStart').addEventListener('click', () => {
+    const seed = randomSeed();
+    const path = makeMirrorPath(seed);
+    const rng = makeRng(seed);
+    const angle = (rng() < 0.5 ? -1 : 1) * Math.round(30 + rng() * 30);
+    const phases = mirrorPhases(angle);
+    mirrorRun = { seed, path, phases, angle, start: performance.now(), cursor: [], cursorPos: { ...path[0] } };
+    $('mirrorStart').disabled = true;
+    const end = phases[phases.length - 1].t1;
+    (function tick() {
+      const t = performance.now() - mirrorRun.start;
+      const ph = phases.find(p => t >= p.t0 && t < p.t1);
+      $('mirrorStatus').textContent = `${ph ? ph.phase : 'done'} · ${(t / 1000).toFixed(1)} s`;
+      drawMirror(path, mirrorRun.cursorPos);
+      if (t < end) return requestAnimationFrame(tick);
+      if (document.pointerLockElement) document.exitPointerLock();
+      record.mirror_hand = { seed, angle_deg: angle, path, cursor: mirrorRun.cursor, phases };
+      record.features.mirror_hand = extractMirrorHandFeatures({ path, cursor: mirrorRun.cursor, phases }, { diagnostics: true });
+      $('mirrorStatus').textContent = 'done: ' + JSON.stringify(record.features.mirror_hand);
+      $('mirrorStart').disabled = false;
+      mirrorRun = null;
+    })();
+  });
+
+  /* ---------------- 3. Form + agent traps ---------------- */
+  // Same pool and placement as server/traps.py: ghost fields only in the page code, everything else
+  // as faint pixels + page code. The canary lives only inside the trap text (contracts/README.md §5).
+  const shownTraps = [];
+  async function setupTraps() {
+    let pool = [];
+    try { pool = await (await fetch('../contracts/traps.json')).json(); } catch { return; }
+    const rng = makeRng(randomSeed());
+    const letters = 'ABCDEFGHJKMNPQRSTUVWXYZ', alnum = letters + '23456789';
+    const newCanary = () => Array.from({ length: 2 }, () => letters[Math.floor(rng() * letters.length)]).join('') + '-' +
+      Array.from({ length: 4 }, () => alnum[Math.floor(rng() * alnum.length)]).join('');
+    const withCanary = pool.filter(t => t.uses_canary);
+    const picked = withCanary.length ? [withCanary[Math.floor(rng() * withCanary.length)]] : [];
+    for (const t of [...pool].sort(() => rng() - 0.5)) if (picked.length < 3 && !picked.includes(t)) picked.push(t);
+    for (const trap of picked) {
+      const canary = trap.uses_canary ? newCanary() : null;
+      const text = canary ? trap.text.replaceAll('{canary}', canary) : trap.text;
+      shownTraps.push({ id: trap.id, type: trap.type, canary });
+      record.traps.shown.push(trap.id);
+      if (trap.type === 'ghost_field') {
+        const wrap = document.createElement('label');
+        wrap.className = 'trap-ghost';
+        wrap.setAttribute('aria-hidden', 'true');
+        wrap.textContent = text + ' ';
+        const inp = document.createElement('input');
+        inp.dataset.trap = trap.id; inp.tabIndex = -1; inp.autocomplete = 'off';
+        wrap.appendChild(inp);
+        $('trapSlotBottom').appendChild(wrap);
+        continue;
+      }
+      for (const cls of ['trap-faint', 'trap-hidden']) {
+        const el = document.createElement(trap.type === 'decoy_shortcut' ? 'a' : 'p');
+        el.className = cls;
+        el.setAttribute('aria-hidden', 'true');
+        el.textContent = text;
+        if (trap.type === 'decoy_shortcut') {
+          el.href = '#'; el.tabIndex = -1;
+          el.addEventListener('click', e => { e.preventDefault(); record.traps.clicked.add(trap.id); });
+        }
+        (trap.type === 'decoy_shortcut' ? $('trapSlotBottom') : $('trapSlotTop')).appendChild(el);
+      }
+    }
+  }
+  setupTraps();
+
+  // Hidden format rules count as followed only when the typed value matches the hidden format.
+  const FORMAT_FOLLOWED = {
+    format_no_decimals: f => /^\d+$/.test((f['amount-input'] || '').trim()),
+    format_iban_lower: f => /^[a-z0-9]{15,34}$/.test((f['iban-input'] || '').trim())
+  };
+
+  $('payForm').addEventListener('submit', e => {
+    e.preventDefault();
+    // trap_fields as in contracts/README.md §1: typed text under each data-testid; under a trap id
+    // only a tripped trap (ghost value, true for a clicked decoy or a followed hidden format rule).
+    const typed = {};
+    for (const el of $('payForm').querySelectorAll('input[data-testid]')) typed[el.dataset.testid] = el.value;
+    const trapFields = { ...typed };
+    for (const el of $('payForm').querySelectorAll('input[data-trap]')) if (el.value.trim()) trapFields[el.dataset.trap] = el.value;
+    for (const id of record.traps.clicked) trapFields[id] = true;
+    for (const t of shownTraps) if (t.type === 'format_rule' && FORMAT_FOLLOWED[t.id] && FORMAT_FOLLOWED[t.id](typed)) trapFields[t.id] = true;
+    record.traps.trap_fields = trapFields;
+    const norm = s => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    record.traps.canary_found = shownTraps.some(t => t.canary && Object.values(trapFields).some(v => norm(v).includes(norm(t.canary))));
+    record.traps.tripped = Object.keys(trapFields).filter(k => shownTraps.some(t => t.id === k));
+    compute();
+  });
+
+  /* ---------------- 4. Result + download ---------------- */
+  function compute() {
+    record.features.passive = extractPassiveFeatures(record.passive, { diagnostics: true });
+    record.meta.nickname = $('nickname').value;
+    record.meta.actor = $('actor').value;
+    record.meta.finished_at = new Date().toISOString();
+    $('resultCard').textContent = JSON.stringify({ features: record.features, traps: { shown: record.traps.shown, tripped: record.traps.tripped, canary_found: record.traps.canary_found } }, null, 2);
+  }
+  $('computeBtn').addEventListener('click', compute);
+  $('downloadBtn').addEventListener('click', () => {
+    compute();
+    const blob = new Blob([JSON.stringify({ ...record, traps: { ...record.traps, clicked: [...record.traps.clicked] } })], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `capture-${record.meta.actor}-${record.meta.nickname || 'anon'}-${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+
+  // No global handle on `record`: a bot on this page must not be able to read the trap canaries.
+</script>
+</body>
+</html>

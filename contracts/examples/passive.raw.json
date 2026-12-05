@@ -1,0 +1,74 @@
+{
+  "_note": "Truncated. `inputs` is a proposed addition to the raw format (needed for text_without_keys).",
+  "pointer": [
+    {
+      "t": 500,
+      "x": 207,
+      "y": 125,
+      "type": "mouse",
+      "event": "move"
+    },
+    {
+      "t": 516.7402768495182,
+      "x": 206,
+      "y": 123,
+      "type": "mouse",
+      "event": "move"
+    },
+    {
+      "t": 532.592264509139,
+      "x": 207,
+      "y": 125,
+      "type": "mouse",
+      "event": "move"
+    },
+    {
+      "t": 547.8335607200861,
+      "x": 207,
+      "y": 125,
+      "type": "mouse",
+      "event": "move"
+    }
+  ],
+  "keys": [
+    {
+      "t": 2034.961406646762,
+      "event": "down",
+      "field": "amount-input"
+    },
+    {
+      "t": 2118.4270809893496,
+      "event": "up",
+      "field": "amount-input"
+    },
+    {
+      "t": 2251.9950362457894,
+      "event": "down",
+      "field": "amount-input"
+    }
+  ],
+  "inputs": [
+    {
+      "t": 2035.961406646762,
+      "field": "amount-input",
+      "inputType": "insertText",
+      "length": 1
+    },
+    {
+      "t": 2252.9950362457894,
+      "field": "amount-input",
+      "inputType": "insertText",
+      "length": 2
+    }
+  ],
+  "env": {
+    "webgl_renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+    "touch_points": 0,
+    "mobile": false,
+    "camera_labels": [
+      "FaceTime HD Camera"
+    ],
+    "webdriver": false,
+    "botd": "notbot"
+  }
+}

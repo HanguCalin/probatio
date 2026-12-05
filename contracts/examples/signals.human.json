@@ -1,0 +1,18 @@
+{
+  "nonce": "b81e…",
+  "passive": {
+    "mouse_event_rate": 42.4,
+    "teleport_ratio": 0,
+    "text_without_keys": false,
+    "input_mismatch": false,
+    "software_renderer": false,
+    "botd_bot": false,
+    "webdriver": false,
+    "virtual_camera": false
+  },
+  "trap_fields": {
+    "amount-input": "4,900.00",
+    "iban-input": "DE89 3704 0044 0532 0130 00",
+    "ref-input": "Invoice 2026-114"
+  }
+}
