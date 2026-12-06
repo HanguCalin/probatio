@@ -1,41 +1,56 @@
-# Calibration: first real captures (2026-12-06)
+# Calibration: real captures and the H16 rules (2026-12-06)
 
-**Data:** 6 human sessions from 2 people (Calin 5, Matei 1), each with all three parts of `capture.html`, plus the measured bot runs from `attacks/` (capture page, live stream, browser-use). Matei's 5 files were the same session downloaded 5 times; the notebook now counts a session once (same `started_at` and seed). Raw captures stay in `analysis/data/` (git-ignored). Synthetic humans are no longer used; synthetic bots fill Mirror Hand, which no measured bot has played yet.
+**Data:** 11 human sessions from 3 people (Calin 5, Tudor 5, Matei 1), all on a desktop mouse in `capture.html`, against 26 measured pursuit runs of bots (`analysis/data/bots/` plus the `/play` runs in `attacks/ATTACK_MATRIX.md`). Matei's 5 files were one session downloaded 5 times and count once. Features are recomputed from the raw traces with the modules in `client/lib/features/`. Raw captures stay in `analysis/data/` (git-ignored).
 
-**Too few people to change weights yet.** These numbers say where the current rules are wrong, not what the new ones should be. Next: Tudor 5 sessions, Matei 4 more (reload the page between runs; download once per run).
+**Status:** the server now runs a partial H16 change (PR #55): lag from −200 to 500 ms, and Mirror Hand never counts against anyone. It stops the false bot verdicts on these 11 people. It also lets the naive frame-differencing bot pass pursuit, and pursuit cannot tell it from an anticipating person. The tighter rules first proposed here (lag up to 250 ms, `err_var` min 0.8) are withdrawn: they fail the one real phone session.
 
-## Pursuit
+| Rules | Humans (desktop): pass / passkey / escalate | Bot pursuit runs with a positive signal |
+| --- | --- | --- |
+| Before #55 (decision #26) | 5 / 4 / 2 | 7 of 26 |
+| Main (#55) | 9 / 2 / 0 | **13 of 26** |
+| Withdrawn proposal (lag ≤ 250, `err_var` ≥ 0.8) | 9 / 2 / 0 | 3 of 26, but the phone session gets −2.0 |
 
-| Feature | Humans (6 sessions) | Measured bots | Current rule (main) | What it does to humans |
-| --- | --- | --- | --- | --- |
-| `lag_ms` | 21, 52, 68, 82, 106, 153 | naive 60–76; humanized 239–339 | range 100–500 | **4 of Calin's 5 sessions get −1.0** |
-| `err_var` | **0.95–1.23** | 0.01–0.69 (capture page, live stream); 0.79 with the cursor frozen on purpose, 0.83 in a run that stopped early by accident (`attacks/ATTACK_MATRIX.md`, not in `data/bots`) | min 0.15 | all pass |
-| `overshoot` | 0.036–0.27 | 0.003–0.094 (0.29 in the accidental early stop) | min 0.05 | Matei's one session gets −0.6 |
+How the human column is computed: `score_sessions.py`, low risk, pursuit and Mirror Hand planned. That is the capture page, not an app plan (the app's laptop plan also has Hand Over Face; the phone plan is pursuit with Light & Move).
 
-- **`lag_ms` does not separate.** Humans tracking a smooth path anticipate it: Calin's lag is as short as the naive bot's. A lower bound of 100 ms marks real people as bots. Proposal: lower bound to about 10–15 ms (the lowest human value is 21 ms; a perfect bot sits at 0), keep 500 ms as the upper bound, or weight 0 until more data.
-- **`err_var` separates best (AUC 1.0 on the notebook data).** Every human session is at or above 0.948; every bot run in `data/bots` is below 0.7. The freeze attack (0.79, and 0.83 by accident; from the attack matrix, not in the notebook) comes closer. A minimum around 0.9 would pass all 6 human sessions and catch every measured bot. **Do not ship it yet:** with 6 sessions, the human minimum is a guess, and the gap to the freeze attack is narrow.
-- **`overshoot`:** one human session below 0.05. Watch it in the next captures.
-- **Notebook (measured bots only, synthetic bots kept out of pursuit and passive):** separation (AUC) and the log-odds weight it proposes: `err_var` 1.00 / +2.0, `overshoot` 0.95 / +1.35, `lag_ms` 0.79 / +0.56, `corrections` 0.54 (no separation; keep weight 0 per #26). Same caveat: 6 sessions.
+## What pursuit can and cannot separate
 
-## Mirror Hand
+- **Lag does not separate.** People anticipate a smooth path: 7–153 ms on desktop. The naive bot sits at 18–121 ms. The 100 ms floor caught the naive bot and 8 of 11 human sessions with it.
+- **`err_var` is not independent of lag.** It is the error left after shifting by the lag, divided by the raw error (`pursuit.js`), so it is close to 1 whenever the lag is close to 0. Desktop humans (0.90–1.23) and the naive bot in the app (0.96–1.42) both sit there. A minimum on `err_var` mostly re-tests "lag is small"; "a perfect bot is caught by `err_var`" holds only for a noise-free copy.
+- **What still separates:** the humanized bots (200 ms delay plus smooth noise) have lag 239–339 ms and `err_var` mostly under 0.25. Most score −1.2 under both rule sets; the exceptions are two live-stream runs and two `/play` runs (+1.6) and one capture-page run (+0.6).
+- **The phone:** the one real phone session in `/play` (iPhone, finger) had lag 379 ms and `err_var` 0.71. Phones are slower and noisier; any rule that tightens lag or `err_var` must be checked on phone sessions first.
 
-| Feature | Humans | Current rule | Result |
-| --- | --- | --- | --- |
-| `learning_rate` | Calin 0.18–0.69, once −0.15; Matei none (see below) | range 0.05–0.95 | Calin −0.8 once; Matei: test counted as skipped |
-| `aftereffect` | Calin 0.075–0.71; Matei 0.031 | min 0.05 | Matei −0.8 |
+**What this means for the demo:** on main, a naive solver is not caught by pursuit. It is still caught by the passive layer (webdriver, text without keys, teleport clicks) and by the tests it cannot do (camera tests skipped → fallback floor, never pass). The attack matrix must say "pursuit alone does not stop the naive solver".
 
-Matei's session first scored −1.6, the bot profile, with `learning_rate` at the module's 1.5 clamp. It was not a scaling problem (devicePixelRatio only changes speed): he reversed along the loop several times during the rotation, and in the late window 57% of his samples moved against the path. Since the fix in `mirrorHand.js` (direction of travel taken locally; a late or washout window that is mostly against the path gives no value), that session gives no `learning_rate`, so the test counts as skipped (fallback floor) instead of bot. His next 4 sessions show whether this was a one-off.
+**What would fix it (team decision, needs a new pursuit feature, so a contract change):** a feature that sees *how* the cursor follows, not how late. Candidates: the share of time on target (also closes the early-stop weakness), or the jerk/smoothness of the cursor path. Check on phone sessions and on bots in a phone-size viewport first.
+
+## Mirror Hand (main, after #47 and #55)
+
+| Person | `learning_rate` | `aftereffect` |
+| --- | --- | --- |
+| Calin (5) | −0.15, 0.18, 0.54, 0.62, 0.69 | 0.075–0.71 |
+| Tudor (5) | none, −0.96, −0.26, 0.03, 0.46 | −0.17, 0.03, 0.08, 0.25, 1.04 |
+| Matei (1) | none | 0.031 |
+
+"None": the late window was mostly against the path, so the module leaves the value out and the test counts as skipped. Matei reversed along the loop several times (PR #47).
+
+Mirror Hand does not tell these people from the bots: two of Tudor's sessions (0.03 / 0.03 and −0.26 / −0.17) have the bot profile. On main it can only add evidence (`aftereffect` +0.8), never subtract. Because pursuit and Mirror Hand are one family (`motor`, strongest positive plus strongest negative), that +0.8 changes no human's score when pursuit is already positive, while it can lift a bot whose pursuit is negative. A session whose `learning_rate` is missing still counts as a skipped test. Team decision: keep Mirror Hand as is, give it its own family, or drop it from the low-risk plan.
 
 ## Passive
 
-All 6 human sessions: no text without keys, no webdriver, one teleport click in total (Matei, ratio 0.05, under the 0.2 limit), mouse 50–160 events/s. Behaviour +0.6, env 0. No trap tripped (the capture page now asks for an amount with cents).
+All 11 sessions: no text without keys, no webdriver, no trap tripped, mouse 37–160 events/s. Behaviour +0.6 except Tudor's first session (−0.4): 23 of its 83 clicks had no path to them, because they fell on the Mirror Hand area while it held the pointer lock (72 of the 83 on 5 repeated coordinates). `capture.html` now leaves out pointer events while the lock is held. **The app has the same problem** in `client/lib/passive/collector.ts` (Calin's): skip pointer events while `document.pointerLockElement` is set.
+
+## Data that would settle it
+
+- 10–15 pursuit sessions in the live `/play` on phones, from 3–5 people (some outside the team), iPhone and Android.
+- A few desktop sessions in the live app, not only `capture.html`.
+- The frame-diff and smart_bot attacks re-run in a phone-size viewport with touch emulation.
 
 ## How to reproduce
 
 ```
 python3 -m http.server 8080          # repo root, then /analysis/capture.html; files into analysis/data/
-# attack runs (smart_bot.py --out, frame_diff + score_pursuit.mjs) → analysis/data/bots/ as [{name, test, features}]
-jupyter lab analysis/calibration.ipynb
+node analysis/score_sessions.mjs > /tmp/h.json
+python analysis/score_sessions.py /tmp/h.json server/scoring_weights.json   # server requirements installed
 ```
 
-The "what it does to humans" column: put each session's features into a `[{name, test, features}]` file (the notebook's `df` has them) and run `python attacks/server_score.py <file>` with the server's requirements.
+The bot column: score each run's pursuit features (`analysis/data/bots/`, and the `/play` result cards in `attacks/ATTACK_MATRIX.md`) with `scoring.signal_for_test('pursuit', features, load_weights(<file>))`.

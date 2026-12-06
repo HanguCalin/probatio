@@ -117,9 +117,12 @@
 
   /* ---------------- Passive collectors (whole page) ---------------- */
   const fieldOf = el => (el && el.closest && el.closest('[data-testid],[name]')) ? (el.closest('[data-testid]')?.dataset.testid || el.name) : undefined;
-  addEventListener('pointermove', e => record.passive.pointer.push({ t: now(), x: Math.round(e.clientX), y: Math.round(e.clientY), type: e.pointerType, event: 'move' }), { passive: true });
-  addEventListener('pointerdown', e => record.passive.pointer.push({ t: now(), x: Math.round(e.clientX), y: Math.round(e.clientY), type: e.pointerType, event: 'down' }), { passive: true });
-  addEventListener('pointerup', e => record.passive.pointer.push({ t: now(), x: Math.round(e.clientX), y: Math.round(e.clientY), type: e.pointerType, event: 'up' }), { passive: true });
+  // While Mirror Hand holds the pointer lock, clientX/Y stay frozen: clicks there would look like
+  // clicks with no path to them (teleports). That is the page, not the person, so they are not recorded.
+  const pointerEv = kind => e => { if (!document.pointerLockElement) record.passive.pointer.push({ t: now(), x: Math.round(e.clientX), y: Math.round(e.clientY), type: e.pointerType, event: kind }); };
+  addEventListener('pointermove', pointerEv('move'), { passive: true });
+  addEventListener('pointerdown', pointerEv('down'), { passive: true });
+  addEventListener('pointerup', pointerEv('up'), { passive: true });
   // Keys and inputs in the page's own header (nickname, actor, X-ray, sensors button) are capture metadata,
   // not part of the session; pointer events there are still recorded (they are ordinary mouse use).
   const inMeta = el => !!(el && el.closest && el.closest('header'));
