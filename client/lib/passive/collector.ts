@@ -94,7 +94,11 @@ export class PassiveCollector {
       doc.addEventListener(type, fn, { capture: true, passive: true });
       this.stopFns.push(() => doc.removeEventListener(type, fn, { capture: true }));
     };
+    // While Mirror Hand holds the pointer lock the reported position stays frozen, so its clicks
+    // would read as clicks with no path (teleports). Skip pointer events until the lock is released.
+    // Browsers without the Pointer Lock API (and jsdom) leave pointerLockElement undefined: not locked.
     const pointer = (event: PointerSample["event"]) => (e: PointerEvent) => {
+      if (doc.pointerLockElement) return;
       const type = e.pointerType === "touch" || e.pointerType === "pen" ? e.pointerType : "mouse";
       push(this.raw.pointer, { t: this.now(), x: e.clientX, y: e.clientY, type, event });
     };

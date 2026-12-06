@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fieldOf, PassiveCollector, runBotd } from "./collector";
 import { toPassiveFeatures } from "./index";
+import { extractPassiveFeatures } from "@/lib/features/passive.js";
 
 // No real BotD in unit tests: each test decides what the library does.
 const botdLib = vi.hoisted(() => ({ load: vi.fn() }));
@@ -49,6 +50,46 @@ describe("PassiveCollector", () => {
     c.stop();
     fire("pointermove", { pointerType: "mouse", clientX: 1, clientY: 1 });
     expect(c.raw.pointer).toHaveLength(0);
+  });
+
+  it("skips pointer events while the pointer lock is held, so locked clicks can't count as teleports", () => {
+    let locked: Element | null = null;
+    Object.defineProperty(document, "pointerLockElement", { get: () => locked, configurable: true });
+    try {
+      let now = 0;
+      c = new PassiveCollector(() => now);
+      c.start();
+      // Before the lock: a normal path to a click.
+      for (let i = 0; i < 4; i++) fire("pointermove", { pointerType: "mouse", clientX: 10 + i, clientY: 10 });
+      fire("pointerdown", { pointerType: "mouse", clientX: 13, clientY: 10 });
+      locked = document.createElement("div");
+      // During the lock, seconds later (past the 3 s path window): repeated clicks at the frozen
+      // position with no fresh path. Recorded, they would all count as teleports; none are recorded.
+      now = 5000;
+      for (let i = 0; i < 5; i++) {
+        fire("pointerdown", { pointerType: "mouse", clientX: 13, clientY: 10 });
+        fire("pointerup", { pointerType: "mouse", clientX: 13, clientY: 10 });
+      }
+      expect(c.raw.pointer).toHaveLength(5);
+      locked = null;
+      now = 6000;
+      // After the lock: recorded again.
+      for (let i = 0; i < 4; i++) fire("pointermove", { pointerType: "mouse", clientX: 20 + i, clientY: 10 });
+      fire("pointerdown", { pointerType: "mouse", clientX: 23, clientY: 10 });
+      expect(c.raw.pointer.filter((p) => p.event === "down")).toHaveLength(2);
+      expect(c.raw.pointer.every((p) => p.t !== 5000)).toBe(true);
+      expect(toPassiveFeatures(extractPassiveFeatures(c.raw) as Record<string, unknown>).teleport_ratio).toBe(0);
+    } finally {
+      delete (document as unknown as Record<string, unknown>).pointerLockElement;
+    }
+  });
+
+  it("a document without pointerLockElement (old browsers, jsdom) counts as not locked", () => {
+    expect("pointerLockElement" in document).toBe(false);
+    c = new PassiveCollector(() => 0);
+    c.start();
+    fire("pointerdown", { pointerType: "mouse", clientX: 1, clientY: 1 });
+    expect(c.raw.pointer).toHaveLength(1);
   });
 
   it("fieldOf prefers data-testid, then name, then id", () => {
