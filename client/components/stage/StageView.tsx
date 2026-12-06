@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pictogram } from "@/components/play/Pictogram";
 import type { Actor, Decision, LeaderboardEntry, StageSession } from "@/lib/api/types";
 import { FAMILIES } from "@/lib/api/types";
 import {
   ACTOR_LABELS,
+  ACTOR_ORDER,
   attackMatrix,
   cellState,
   formatPercent,
@@ -20,6 +22,9 @@ import { QrCode } from "./QrCode";
 import { Radar } from "./Radar";
 import { FAMILY_LABELS, formatScore } from "./radarGeometry";
 import { useStageData } from "./useStageData";
+
+/** A no-break space keeps an "empty" line one line tall (a plain space would collapse to zero height). */
+const NBSP = "\u00A0";
 
 const DECISION_LABELS: Record<Decision, string> = {
   pass: "Passed",
@@ -54,7 +59,7 @@ export function StageView() {
     <main className="flex min-h-dvh flex-col 2xl:h-dvh">
       <header className="border-b-2 border-graphite">
         <div className="flex items-center justify-between gap-6 px-8 py-4">
-          <span className="text-[26px] font-extrabold">Probatio</span>
+          <Link href="/" className="text-[26px] font-extrabold">Probatio</Link>
           <span className="flex items-center gap-4 text-[21px] font-semibold tabular-nums" role="status">
             {data && reconnecting && <span className="text-muted">Reconnecting…</span>}
             <span>{status}</span>
@@ -79,14 +84,18 @@ export function StageView() {
       <div className="grid min-h-0 flex-1 grid-cols-1 xl:grid-cols-[1fr_28rem]">
         <div className="flex min-w-0 flex-col 2xl:min-h-0 2xl:overflow-y-auto">
           <Region title="Latest runs">
-            {data && sessions.length === 0 ? (
-              <p className="text-[26px]">No finished runs yet. Scan the code to be the first.</p>
-            ) : (
-              <Radars sessions={sessions} />
-            )}
+            <Reserve sizer={<Radars sessions={PLACEHOLDER_RUNS} />}>
+              {data && sessions.length === 0 ? (
+                <p className="text-[26px]">No finished runs yet. Scan the code to be the first.</p>
+              ) : (
+                <Radars sessions={sessions} />
+              )}
+            </Reserve>
           </Region>
           <Region title="Attack matrix" note="Mean score per family. Below −0.5 the layer caught the bot; above +0.5 the bot got through.">
-            <AttackMatrix rows={matrix} loaded={!!data} />
+            <Reserve sizer={<AttackMatrix rows={SIZER_MATRIX} loaded={false} />}>
+              <AttackMatrix rows={matrix} loaded={!!data} />
+            </Reserve>
           </Region>
         </div>
 
@@ -101,13 +110,16 @@ export function StageView() {
                 <p className="mt-2 text-[21px] leading-snug">Scan with your phone camera and take the check.</p>
               </div>
             </div>
-            <p className="mt-3 truncate text-[21px] font-semibold tabular-nums">{playUrl.replace(/^https?:\/\//, "")}</p>
+            {/* Keeps its line before the origin is known (first render), so the panels below don't move. */}
+            <p className="mt-3 truncate text-[21px] font-semibold tabular-nums">{playUrl.replace(/^https?:\/\//, "") || NBSP}</p>
           </div>
           <Region title="Leaderboard" grow>
             <Leaderboard entries={data?.leaderboard ?? []} loaded={!!data} />
           </Region>
           <Region title="Human false positives" top>
-            <FalsePositives sessions={sessions} />
+            <Reserve sizer={<FalsePositivesLine fp={{ humans: 10, flagged: 10, share: 1 }} />}>
+              {data && <FalsePositives sessions={sessions} />}
+            </Reserve>
           </Region>
         </aside>
       </div>
@@ -141,10 +153,45 @@ function Region({
   );
 }
 
+/**
+ * Holds the space of `sizer` (rendered invisible and hidden from assistive tech) from the first paint, and
+ * draws `children` over it in the same grid cell: the region is never shorter than the sizer, so the
+ * panels below don't jump when the data arrives (layout shift on the projector).
+ */
+function Reserve({ sizer, children }: { sizer: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="grid">
+      <div aria-hidden="true" className="invisible col-start-1 row-start-1">
+        {sizer}
+      </div>
+      <div className="col-start-1 row-start-1 min-w-0">{children}</div>
+    </div>
+  );
+}
+
+/**
+ * Stand-in runs for the Latest runs sizer: one card per actor, in the same fixed-column grid as the real cards
+ * (a card's width, and so its radar's height, never depends on how many actors have runs), with the widest
+ * values ("100%", "Escalated"). From 2xl (the 1080p projector) the four take one row of four columns.
+ */
+const PLACEHOLDER_RUNS: StageSession[] = ACTOR_ORDER.map((actor) => ({
+  nickname: NBSP,
+  actor,
+  humanness: 1,
+  decision: "escalate",
+  families: { motor: 0, physical: 0, behaviour: 0, env: 0, trap: 0 },
+}));
+
+/** Every bot row with the longest cell word ("Got through") in each family: the most a real matrix can take. */
+const SIZER_MATRIX: MatrixRow[] = attackMatrix([]).map((r) => ({
+  ...r,
+  means: Object.fromEntries(FAMILIES.map((f) => [f, 1])) as MatrixRow["means"],
+}));
+
 function Radars({ sessions }: { sessions: StageSession[] }) {
   const latest = latestPerActor(sessions);
   return (
-    <ul className="grid grid-cols-[repeat(auto-fit,minmax(17rem,1fr))] gap-3">
+    <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-4">
       {latest.map((s) => (
         <li key={s.actor} className="on-graphite flex min-w-0 flex-col bg-graphite px-4 pt-3 pb-2 text-panel">
           <div className="flex items-baseline justify-between gap-3">
@@ -208,7 +255,11 @@ function AttackMatrix({ rows, loaded }: { rows: MatrixRow[]; loaded: boolean }) 
               return (
                 <td key={f} className="p-1">
                   {mean === null ? (
-                    <span className="block px-3 py-2 text-[26px] text-muted">–</span>
+                    // Same two-line box as a scored cell, so a row keeps its height when its scores arrive.
+                    <span className="flex flex-col px-3 py-1.5 text-muted">
+                      <span className="text-[28px] leading-tight">–</span>
+                      <span className="text-[16px] leading-tight">{NBSP}</span>
+                    </span>
                   ) : (
                     <span className={`flex flex-col px-3 py-1.5 ${CELL_CLASS[state]}`}>
                       <span className="text-[28px] leading-tight font-extrabold tabular-nums">{formatScore(mean)}</span>
@@ -229,6 +280,10 @@ function AttackMatrix({ rows, loaded }: { rows: MatrixRow[]; loaded: boolean }) 
 function FalsePositives({ sessions }: { sessions: StageSession[] }) {
   const fp = humanFalsePositives(sessions);
   if (fp.humans === 0) return <p className="text-[26px]">No human runs yet.</p>;
+  return <FalsePositivesLine fp={fp} />;
+}
+
+function FalsePositivesLine({ fp }: { fp: ReturnType<typeof humanFalsePositives> }) {
   return (
     <p className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
       <span className="text-[36px] leading-none font-extrabold tabular-nums">
