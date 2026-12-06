@@ -5,6 +5,7 @@ import random
 import secrets
 import uuid
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from typing import Any
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
@@ -13,18 +14,19 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import TypeAdapter
 
+import attestation
 import challenges
 import passkeys
 from config import Settings, get_settings
 from models import (
     CreateSessionRequest, CreateSessionResponse, FinishRequest, FinishResponse, Health,
     LeaderboardEntry, OkResponse, PlanStep, ResultsRequest, SessionStatus, SignalsRequest, StageResponse,
-    TrapConfig,
+    TrapConfig, VerifyTokenRequest, VerifyTokenResponse,
 )
 from plans import DEVICE_TESTS, make_plan, new_pursuit_seed
 from scoring import score, score_input
 from sessions import find_session, get_cfg, get_store, is_expired, load_session
-from store import MemoryStore, SessionRecord, Store, good_history
+from store import MemoryStore, SessionRecord, Store, good_history, utcnow
 from traps import draw_traps
 
 log = logging.getLogger("probatio")
@@ -59,6 +61,8 @@ def create_app(cfg: Settings | None = None, store: Store | None = None) -> FastA
     async def lifespan(app: FastAPI):
         app.state.settings = cfg
         app.state.store = store or make_store(cfg)
+        app.state.signing_key = attestation.signing_key(cfg.probatio_signing_secret)
+        app.state.used_tokens = attestation.UsedTokens()
         yield
         close = getattr(app.state.store, "close", None)
         if close and store is None:  # only close stores this app created
@@ -150,15 +154,35 @@ def create_app(cfg: Settings | None = None, store: Store | None = None) -> FastA
         return OkResponse()
 
     @app.post("/sessions/{session_id}/finish", response_model=FinishResponse, tags=["sessions"])
-    def finish(session_id: str, body: FinishRequest, store: Store = Depends(get_store),
+    def finish(session_id: str, body: FinishRequest, request: Request, store: Store = Depends(get_store),
                cfg: Settings = Depends(get_cfg)) -> FinishResponse:
         rec = load_session(store, cfg, session_id, body.nonce, open_only=False)
         # Re-scored on every call: results and signals are closed after the first finish, so only a
         # later passkey step-up can change the outcome. Same inputs give the same answer (idempotent).
         out = score(score_input(rec))
         store.finish(rec.id, out.stored())
+        # Signed from the first finish time: repeating /finish gives the same token, never a fresher one.
+        finished_at = (store.get_session(rec.id) or rec).finished_at or utcnow()
+        token = attestation.mint(
+            request.app.state.signing_key, session_id=rec.id, decision=out.decision, humanness=out.humanness,
+            families=out.families, trigger=rec.trigger, risk=rec.risk, issued_at=finished_at.timestamp(),
+            session_expires_at=(rec.created_at + timedelta(seconds=cfg.session_ttl_s)).timestamp())
         return FinishResponse(humanness=out.humanness, decision=out.decision, families=out.families,
-                              reasons=out.reasons)
+                              reasons=out.reasons, attestation_token=token)
+
+    @app.post("/verify-token", response_model=VerifyTokenResponse, response_model_exclude_none=True,
+              tags=["sessions"])
+    def verify_token(body: VerifyTokenRequest, request: Request) -> VerifyTokenResponse:
+        # For the relying party's backend (server to server): signature, issuer and expiry; optionally single use.
+        # The relying party must still check the claims against its own action: sub is the session it started,
+        # decision == "pass", and action.risk matches (a low-risk pass is not a pass for a payment).
+        try:
+            claims = attestation.verify(request.app.state.signing_key, body.token)
+        except attestation.TokenError as e:
+            return VerifyTokenResponse(valid=False, reason=str(e))
+        if body.consume and not request.app.state.used_tokens.consume(str(claims.get("jti")), claims["exp"]):
+            return VerifyTokenResponse(valid=False, reason="already used")
+        return VerifyTokenResponse(valid=True, claims=claims)
 
     @app.get("/leaderboard", response_model=list[LeaderboardEntry], tags=["stage"])
     def leaderboard(limit: int = Query(20, ge=1, le=100), store: Store = Depends(get_store)) -> list[dict[str, Any]]:

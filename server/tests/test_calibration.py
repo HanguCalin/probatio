@@ -105,7 +105,8 @@ def test_finish_stores_signals_and_weights_but_does_not_send_them(client, store)
     from tests.test_api import new_session, play
     s = new_session(client)
     body = play(client, s, HUMAN, HUMAN_PASSIVE)
-    assert set(body) == {"humanness", "decision", "families", "reasons"}   # contracts §1 unchanged
+    # contracts §1 plus the optional signed verdict (attestation_token); signals and weights are never sent
+    assert set(body) == {"humanness", "decision", "families", "reasons", "attestation_token"}
     stored = store.get_session(s["session_id"]).decision
     assert stored["weights"] == WEIGHTS.id
     assert {sig["source"] for sig in stored["signals"]} >= set(TEST_NAMES)

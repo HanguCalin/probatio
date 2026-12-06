@@ -143,6 +143,16 @@ Files: `client/components/play/PlayFlow.tsx`, `client/app/page.tsx`, `client/app
 
 ---
 
+## Signed verdict for the bank (Tudor, 2026-12-06)
+
+**Hand-off (AGENTS.md §3):** Matei hands Tudor `server/attestation.py` (new), `server/main.py`, `server/models.py`, `server/config.py`, `server/tests/test_attestation.py` (new) and `server/tests/test_calibration.py` (the finish-shape assertion only), plus the `PROBATIO_SIGNING_SECRET` name in `.env.example`, for this task only. Matei reviews the PR.
+
+- [ ] `/finish` also returns `attestation_token` (optional, HMAC-SHA256 JWT: `sub`, `jti`, `iat`, `exp` = the session's end (so a passkey step-up later in the session still verifies), `decision`, `humanness`, `families`, `action`, `on_device_only`, `biometric_storage`); the same verdict always gives the same token
+- [ ] `POST /verify-token` `{ token, consume? }` → `{ valid, reason?, claims? }` for the bank backend
+- [ ] Contract text (`contracts/README.md` §1) once Calin agrees; the token preview in `/bank` is Calin's (not handed off)
+- [ ] Matei sets `PROBATIO_SIGNING_SECRET` in the Render dashboard (and declares it `sync: false` in `render.yaml`); without it every restart makes a new key and older tokens stop verifying
+- [ ] Scope: add one line to `docs/PROJECT_PLAN.md` (bank scene) once the team agrees; the bank backend must check `sub`, `decision == "pass"` and `action.risk` itself
+
 ## Integration (after the frontend is ready)
 
 1. Calin swaps mocks for the real API (same contract).

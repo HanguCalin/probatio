@@ -169,6 +169,7 @@ class FinishResponse(BaseModel):
             "decision": "pass",
             "families": {"motor": 1.6, "physical": 1.2, "behaviour": 0.8, "env": 0.0, "trap": 0.0},
             "reasons": ["Pursuit lag 182 ms (human range)"],
+            "attestation_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJwcm9iYXRpbyIs...signature",
         }
     })
 
@@ -176,6 +177,26 @@ class FinishResponse(BaseModel):
     decision: Decision
     families: dict[Family, float]
     reasons: list[str]
+    attestation_token: str | None = Field(
+        None, description="HS256-signed verdict for the relying party (iss, sub, jti, iat, "
+                          "exp = the session's end and at least 2 min after iat, decision, humanness, families, "
+                          "action, on_device_only, biometric_storage); check it with "
+                          "POST /verify-token. The same verdict always gives the same token; after a passkey step-up "
+                          "iat stays the first finish time")
+
+
+class VerifyTokenRequest(BaseModel):
+    token: str = Field(max_length=4096)
+    consume: bool = Field(False, description="Accept each token once (its jti; this server's memory only). Anyone "
+                                             "holding the token can use it up: a real relying party keeps its own "
+                                             "jti list")
+
+
+class VerifyTokenResponse(BaseModel):
+    valid: bool
+    reason: str | None = Field(None, description="Why it is not valid: malformed token, bad signature, expired, "
+                                                 "already used")
+    claims: dict[str, Any] | None = None
 
 
 class LeaderboardEntry(BaseModel):

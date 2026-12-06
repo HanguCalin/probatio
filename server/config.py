@@ -22,6 +22,9 @@ class Settings(BaseSettings):
 
     session_ttl_s: int = 15 * 60
 
+    # HMAC key for the verdict tokens (attestation.py); empty = a random key per process (dev only)
+    probatio_signing_secret: str = ""
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
