@@ -24,15 +24,20 @@ const PAYMENT_DECISION: Record<FinishResponse["decision"], string> = {
  * `confirmFirst` (the bank's session B on the phone, contracts §6 step 4): a passkey sign-in comes
  * between /signals and the first /finish, because a high-risk session passes only with one. Cancelling
  * or having no passkey still finishes (the result is then a step-up, never a block).
+ * `resumed`: session B already finished with a step-up (the phone reloaded or scanned again). Signals are
+ * closed, so it only calls /finish again (same inputs, same answer; a 410 shows the timed-out screen)
+ * to show the result with the passkey sign-in on it.
  */
 export function ResultScreen({
   session,
   onExpired,
   confirmFirst = false,
+  resumed = false,
 }: {
   session: Session;
   onExpired?: () => void;
   confirmFirst?: boolean;
+  resumed?: boolean;
 }) {
   const [result, setResult] = useState<FinishResponse | null>(null);
   const [failed, setFailed] = useState(false);
@@ -70,19 +75,21 @@ export function ResultScreen({
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      try {
-        await postSignals(session, passiveFeatures(), trapFields());
-      } catch (err) {
-        console.error(err); // the score still comes, without the passive layer
+      if (!resumed) {
+        try {
+          await postSignals(session, passiveFeatures(), trapFields());
+        } catch (err) {
+          console.error(err); // the score still comes, without the passive layer
+        }
       }
       if (cancelled) return; // StrictMode's double run: only one /finish
-      if (confirmFirst && passkeysSupported()) setConfirming(true);
+      if (confirmFirst && !resumed && passkeysSupported()) setConfirming(true);
       else void finish();
     })();
     return () => {
       cancelled = true;
     };
-  }, [session, confirmFirst, finish]);
+  }, [session, confirmFirst, resumed, finish]);
 
   async function signIn() {
     setWorking(true);
