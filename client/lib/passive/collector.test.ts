@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { fieldOf, PassiveCollector } from "./collector";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fieldOf, PassiveCollector, runBotd } from "./collector";
 import { toPassiveFeatures } from "./index";
+
+// No real BotD in unit tests: each test decides what the library does.
+const botdLib = vi.hoisted(() => ({ load: vi.fn() }));
+vi.mock("@fingerprintjs/botd", () => botdLib);
+beforeEach(() => {
+  botdLib.load.mockReset().mockImplementation(() => Promise.reject(new Error("not loaded")));
+});
 
 let c: PassiveCollector | null = null;
 afterEach(() => c?.stop());
@@ -71,6 +78,51 @@ describe("PassiveCollector env and reset", () => {
     expect(c.raw.pointer).toEqual([]);
     expect(c.raw.env.webdriver).toBe(true);
     Object.defineProperty(navigator, "webdriver", { value: false, configurable: true });
+  });
+});
+
+describe("BotD in the background", () => {
+  it("loads BotD with monitoring off (no call to the FingerprintJS CDN) and returns its bot flag", async () => {
+    botdLib.load.mockResolvedValue({ detect: () => ({ bot: true, botKind: "selenium" }) });
+    await expect(runBotd()).resolves.toBe(true);
+    expect(botdLib.load).toHaveBeenCalledWith({ monitoring: false });
+  });
+
+  it("start() does not wait for BotD; the verdict lands later, and BotD runs once", async () => {
+    let finish: (bot: boolean) => void = () => {};
+    const runner = vi.fn(() => new Promise<unknown>((r) => (finish = r)));
+    c = new PassiveCollector(() => 0, runner);
+    c.start();
+    expect(c.raw.env.botd).toBeUndefined();
+    fire("pointermove", { pointerType: "mouse", clientX: 1, clientY: 1 });
+    expect(c.raw.pointer).toHaveLength(1); // listening already
+    c.stop();
+    c.start();
+    await Promise.resolve();
+    finish(false);
+    await c.botdDone;
+    expect(c.raw.env.botd).toBe("notbot");
+    expect(runner).toHaveBeenCalledTimes(1);
+  });
+
+  it("a runner that throws synchronously or returns a non-boolean leaves the verdict unknown", async () => {
+    c = new PassiveCollector(() => 0, () => { throw new Error("boom"); });
+    c.start();
+    await c.botdDone;
+    expect(c.raw.env.botd).toBeUndefined();
+    c.stop();
+    c = new PassiveCollector(() => 0, async () => "maybe");
+    c.start();
+    await c.botdDone;
+    expect(c.raw.env.botd).toBeUndefined();
+  });
+
+  it("reset() keeps the verdict (it is part of the environment)", async () => {
+    c = new PassiveCollector(() => 0, async () => true);
+    c.start();
+    await c.botdDone;
+    c.reset();
+    expect(c.raw.env.botd).toBe("bot");
   });
 });
 

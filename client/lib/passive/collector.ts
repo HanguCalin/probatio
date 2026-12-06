@@ -12,8 +12,23 @@ export type Env = {
   camera_labels: string[];
   mobile?: boolean;
   webdriver?: boolean;
+  /** BotD verdict; left out while unknown (still loading, or BotD failed). */
+  botd?: "bot" | "notbot";
 };
 export type PassiveRaw = { pointer: PointerSample[]; keys: KeySample[]; inputs: InputSample[]; env: Env };
+
+/** Runs BotD and returns its raw `bot` flag. */
+export type BotdRunner = () => Promise<unknown>;
+
+/**
+ * Open-source BotD, loaded as a separate chunk. Runs fully in the browser: `monitoring: false`
+ * turns off its only network call (an install-statistics request to the FingerprintJS CDN).
+ */
+export const runBotd: BotdRunner = async () => {
+  const { load } = await import("@fingerprintjs/botd");
+  const detector = await load({ monitoring: false });
+  return detector.detect().bot;
+};
 
 /** Enough for a long session at 120 Hz; older samples are dropped first. */
 const MAX_SAMPLES = 20000;
@@ -52,8 +67,13 @@ export function isMobileUa(): boolean | undefined {
 export class PassiveCollector {
   readonly raw: PassiveRaw;
   private stopFns: (() => void)[] = [];
+  /** Settles once BotD has finished or failed (never rejects). */
+  botdDone: Promise<void> | null = null;
 
-  constructor(private readonly now: () => number = () => performance.now()) {
+  constructor(
+    private readonly now: () => number = () => performance.now(),
+    private readonly botd: BotdRunner = runBotd,
+  ) {
     this.raw = {
       pointer: [],
       keys: [],
@@ -89,6 +109,19 @@ export class PassiveCollector {
       push(this.raw.inputs, { t: this.now(), field: fieldOf(el), inputType, length: typeof el?.value === "string" ? el.value.length : 0 });
     });
     this.raw.env.webgl_renderer = webglRenderer();
+    this.startBotd();
+  }
+
+  /** In the background, once: never blocks the page. Any failure leaves env.botd unset (unknown, not "bot"). */
+  private startBotd() {
+    if (this.botdDone) return;
+    this.botdDone = Promise.resolve()
+      .then(() => this.botd())
+      .then((bot) => {
+        if (bot === true) this.raw.env.botd = "bot";
+        else if (bot === false) this.raw.env.botd = "notbot";
+      })
+      .catch(() => {});
   }
 
   /** The camera that was actually opened (see lib/permissions openedCameraLabel). */
