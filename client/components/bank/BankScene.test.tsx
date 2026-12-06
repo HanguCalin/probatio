@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Session } from "@/lib/api/types";
 
@@ -75,6 +75,37 @@ describe("BankScene", () => {
     const logo = screen.getByRole("link", { name: "Nummus" });
     expect(logo.closest("header")).not.toBeNull();
     expect(logo.getAttribute("href")).toBe("/");
+  });
+
+  it("the sign band heading is the step name alone; the number and the arrow are signage", async () => {
+    await startAndFill();
+    const heading = screen.getByRole("heading", { level: 1, name: "Payment details" });
+    const band = heading.closest("section")!;
+    expect(within(heading).getByText("1").getAttribute("aria-hidden")).toBe("true");
+    expect(within(band).getByText("Step 1 of 3").className).toContain("sr-only");
+    const arrow = band.querySelector(":scope > div > svg")!;
+    expect(arrow.getAttribute("aria-hidden")).toBe("true");
+    expect(arrow.getAttribute("class")).toContain("pointer-events-none");
+    expect(within(band).queryByRole("button")).toBeNull();
+    expect(within(band).queryByRole("link")).toBeNull();
+  });
+
+  it("the first band (Payments) has no number and no read-out step position", () => {
+    render(<BankScene />);
+    const heading = screen.getByRole("heading", { level: 1, name: "Payments" });
+    const band = heading.closest("section")!;
+    expect(heading.querySelector('[aria-hidden="true"]')).toBeNull();
+    expect(band.querySelector(".sr-only")).toBeNull();
+    expect(band.textContent).not.toMatch(/Step \d+ of \d+/);
+  });
+
+  it("while the payment is checked, the band reads Security check, step 2 of 3", async () => {
+    api.postSignals.mockReturnValue(new Promise(() => {})); // hold the submit on step 2
+    await startAndFill();
+    fireEvent.click(screen.getByTestId("submit-btn"));
+    await flush();
+    const heading = screen.getByRole("heading", { level: 1, name: "Security check" });
+    expect(within(heading.closest("section")!).getByText("Step 2 of 3").className).toContain("sr-only");
   });
 
   it("creates A (laptop, actor from the URL) and B (phone, no actor) on Start", async () => {

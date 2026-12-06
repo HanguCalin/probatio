@@ -31,6 +31,8 @@ type Phase =
   | { kind: "form"; submitting: boolean; failed: boolean }
   | { kind: "verdict"; result: FinishResponse };
 
+/** Steps in the payment flow (header status and the band's read-out position). */
+const BANK_STEPS = 3;
 const EXPIRED_NOTICE = "The payment form timed out, so it was set up again. Enter the payment once more.";
 const LOST_NOTICE = "The bank lost track of this payment, so it was set up again. Enter the payment once more.";
 
@@ -164,7 +166,7 @@ export function BankScene() {
       ? "Payment sent"
       : "Payment not sent"
     : step > 0
-      ? `Step ${step} of 3 · next: ${["security check", "confirm on your phone", "payment sent"][step - 1]}`
+      ? `Step ${step} of ${BANK_STEPS} · next: ${["security check", "confirm on your phone", "payment sent"][step - 1]}`
       : null;
   const band: { name: string; picto: BandPicto; number: number | null; terminus: boolean } = done
     ? { name: customer.outcome === "pass" ? "Payment sent" : "Payment not sent", picto: customer.outcome === "pass" ? "check" : "cross", number: null, terminus: true }
@@ -420,15 +422,21 @@ function SignBand({ name, picto, number, terminus }: { name: string; picto: Band
         >
           {picto === "card" || picto === "phone" ? <BankPictogram name={picto} size={36} /> : <Pictogram name={picto} size={36} />}
         </span>
+        {/* The number tile is visual only, so the heading's name is the step name alone; the position is read out after it. */}
         <h1 className="flex items-center gap-3 text-[32px] leading-[1.05] font-extrabold lg:gap-5 lg:text-[36px]">
           {number !== null && (
-            <span className="grid size-12 shrink-0 place-items-center rounded-md bg-graphite text-[26px] text-sign tabular-nums lg:size-14 lg:text-[32px]">
+            <span
+              aria-hidden="true"
+              className="grid size-12 shrink-0 place-items-center rounded-md bg-graphite text-[26px] text-sign tabular-nums lg:size-14 lg:text-[32px]"
+            >
               {number}
             </span>
           )}
           <span>{name}</span>
         </h1>
-        {!terminus && <Pictogram name="arrow" size={36} />}
+        {number !== null && <p className="sr-only">{`Step ${number} of ${BANK_STEPS}`}</p>}
+        {/* Wayfinding signage, not a control: hidden from assistive tech (Pictogram) and inert to the pointer. */}
+        {!terminus && <Pictogram name="arrow" size={36} className="pointer-events-none" />}
       </div>
     </section>
   );

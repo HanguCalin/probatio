@@ -129,6 +129,18 @@ describe("PlayFlow test gates and result", () => {
     expect(api.finishSession).toHaveBeenCalledTimes(1);
   });
 
+  it("the result band has no number tile, no read-out gate position and no arrow", async () => {
+    await toFirstTest();
+    fireEvent.click(screen.getByText("stub-complete"));
+    await screen.findByTestId("result-card");
+    const heading = screen.getByRole("heading", { level: 1, name: "Your result" });
+    const band = heading.closest("section")!;
+    expect(heading.querySelector('[aria-hidden="true"]')).toBeNull();
+    expect(band.querySelector(".sr-only")).toBeNull();
+    expect(band.textContent).not.toMatch(/Gate \d+ of \d+/);
+    expect(band.querySelector(":scope > div > svg")).toBeNull();
+  });
+
   it("skip → posts nothing, gate Skipped; a late complete after skip is ignored", async () => {
     await toFirstTest();
     fireEvent.click(screen.getByText("stub-skip-then-complete"));

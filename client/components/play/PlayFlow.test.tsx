@@ -77,6 +77,33 @@ describe("PlayFlow", () => {
     expect(logo.getAttribute("href")).toBe("/");
   });
 
+  it("the sign band heading is the gate name alone; the number and the arrow are signage", async () => {
+    render(<PlayFlow />);
+    await startBtn();
+    const heading = screen.getByRole("heading", { level: 1, name: "Camera" });
+    const band = heading.closest("section")!;
+    // The number tile stays visible but is out of the heading's name; the position is read out after it.
+    const tile = within(heading).getByText("1");
+    expect(tile.getAttribute("aria-hidden")).toBe("true");
+    expect(within(band).getByText("Gate 1 of 4").className).toContain("sr-only");
+    // The closing arrow can't read as a control: hidden from assistive tech, not focusable, inert to the pointer.
+    const arrow = band.querySelector(":scope > div > svg")!;
+    expect(arrow.getAttribute("aria-hidden")).toBe("true");
+    expect(arrow.getAttribute("class")).toContain("pointer-events-none");
+    expect(arrow.closest("button, a, [tabindex], [role=button]")).toBeNull();
+    expect(within(band).queryByRole("button")).toBeNull();
+    expect(within(band).queryByRole("link")).toBeNull();
+  });
+
+  it("the band's read-out position follows the gate", async () => {
+    render(<PlayFlow />);
+    fireEvent.click(await allowBtn());
+    fireEvent.click(await screen.findByTestId("test-next-btn"));
+    const heading = await screen.findByRole("heading", { level: 1, name: "Follow the shape" });
+    expect(within(heading.closest("section")!).getByText("Gate 2 of 4").className).toContain("sr-only");
+    expect(screen.queryByText("Gate 1 of 4")).toBeNull();
+  });
+
   /** jsdom has no layout: make the action bar sticky (phones) or static (lg:) and give it a height. */
   function fakeBar(position: "sticky" | "static", height: number) {
     const real = window.getComputedStyle;

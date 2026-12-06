@@ -294,7 +294,7 @@ export function PlayFlow() {
   if (joinState === "step_up" && session) {
     return (
       <Shell head={<HeadRule />}>
-        <GateBand stepKey={0} gate={null} number={null} advance={false} />
+        <GateBand stepKey={0} gate={null} number={null} total={0} advance={false} />
         <div className="mx-auto w-full max-w-xl px-5 lg:max-w-3xl">
           <ResultScreen key={session.session_id} session={session} confirmFirst resumed onExpired={() => setExpired(true)} />
         </div>
@@ -404,7 +404,7 @@ export function PlayFlow() {
 
   return (
     <Shell head={<HeadRule home={home} status={status} />}>
-      <GateBand stepKey={step} gate={current} number={done ? null : step + 1} advance={step > 0} />
+      <GateBand stepKey={step} gate={current} number={done ? null : step + 1} total={total} advance={step > 0} />
 
       <div className="mx-auto flex w-full max-w-xl flex-1 flex-col px-5 lg:max-w-3xl">
         {step === 0 && !asked && (
@@ -551,11 +551,13 @@ function GateBand({
   stepKey,
   gate,
   number,
+  total,
   advance,
 }: {
   stepKey: number;
   gate: Gate | null;
   number: number | null;
+  total: number;
   advance: boolean;
 }) {
   const terminus = gate === null;
@@ -573,15 +575,22 @@ function GateBand({
         >
           <Pictogram name={gate?.picto ?? "check"} size={36} className="lg:size-11" />
         </span>
+        {/* The number tile is visual only, so the heading's name is the gate name alone ("Camera", not "1 Camera");
+            the position is read out after it. */}
         <h1 className="flex items-center gap-3 text-[32px] font-extrabold leading-[1.05] lg:gap-5 lg:text-[48px]">
           {number !== null && (
-            <span className="grid size-12 shrink-0 place-items-center rounded-md bg-graphite text-[26px] text-sign tabular-nums lg:size-16 lg:text-[36px]">
+            <span
+              aria-hidden="true"
+              className="grid size-12 shrink-0 place-items-center rounded-md bg-graphite text-[26px] text-sign tabular-nums lg:size-16 lg:text-[36px]"
+            >
               {number}
             </span>
           )}
           <span>{gate?.name ?? "Your result"}</span>
         </h1>
-        {!terminus && <Pictogram name="arrow" size={36} className="lg:size-12" />}
+        {number !== null && <p className="sr-only">{`Gate ${number} of ${total}`}</p>}
+        {/* Wayfinding signage, not a control: hidden from assistive tech (Pictogram) and inert to the pointer. */}
+        {!terminus && <Pictogram name="arrow" size={36} className="pointer-events-none lg:size-12" />}
       </div>
     </section>
   );
