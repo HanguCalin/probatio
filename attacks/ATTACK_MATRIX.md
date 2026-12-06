@@ -1,36 +1,38 @@
 # Attack matrix
 
-Which attack beats which layer. **Status as of 2026-12-05: synthetic data, our own solver runs and the first measured `smart_bot.py` runs, scored with the server's real `scoring.py`. "Old rules" = `scoring_weights.json` at f872b6b; since PR #24 main runs the proposed rules (decision #26), so that column is now the live scoring. The live runs (each bot 5×) happen at calibration, H16–18; replace every *expected* with the measured result.**
+Which attack beats which layer. **Status as of 2026-12-06: synthetic models, our own solver runs, measured `smart_bot.py`, `frame_diff.py` and browser-use runs, scored with the server's real `scoring.py`. Main runs the rules of PR #55. Replace every *expected* with a measured result when it is run.**
 
 Legend: ✅ caught (negative signal) · ⚠️ partly / weak evidence · ❌ passes (positive signal) · — not applicable · ? not measured yet
 
-## Live tests: net signal from the server's current rules
+## Live tests: net signal per rule set
 
-A test is one signal (its rules summed, clipped to ±2). Positive = looks human.
+A test is one signal (its rules summed, clipped to ±2). Positive = looks human. **Main today is PR #55**: lag −200–500 ms, Mirror Hand never negative (`learning_rate` weight 0, `aftereffect` +0.8 / 0). Earlier columns are kept for comparison: "old" = f872b6b, "#26" = PR #24 to #55.
 
-| Attack | Pursuit (old rules) | Pursuit (proposed rules = main since PR #24) | Mirror Hand |
-| --- | --- | --- | --- |
-| Human model (reference) | +2.0 | +1.6 | +1.8 |
-| Perfect bot (lag 0) | ✅ −1.4 | ✅ −2.0 | — |
-| Frame-diff solver, cursor on the estimate | ✅ −1.4 (lag 51 ms) | ✅ −2.0 | — |
-| Frame-diff solver, humanized (200 ms delay + smooth noise) | ❌ **+0.4** | ✅ −1.2 | — |
-| "Humanizer" with white noise | ❌ **+0.4** | ✅ −1.2 | — |
-| "Humanizer" with smooth noise | ❌ **+0.4** | ✅ −1.2 | — |
-| **Measured live:** frame-diff solver on the Render stream, cursor on the estimate (1 run) | ✅ −0.6 (lag 60 ms) | ✅ −1.0 | — |
-| **Measured live:** frame-diff solver on the Render stream, humanized (3 runs) | ❌ +2.0 (2/3), +0.4 (1/3) | ❌ **+1.6 (2/3)**, ✅ −1.2 (1/3) | — |
-| **Measured:** smart bot, naive (Playwright, solver in the page, 4 runs) | ✅ −0.6 (lag 61–76 ms) | ✅ −1.0 to −2.0 | not run |
-| **Measured:** smart bot, humanized (6 runs) | ❌ +0.4 (5/6), +1.2 (1/6) | ✅ −1.2 (5/6), ❌ +0.6 (1/6: err_var 0.235) | not run |
-| Angle-cancelling bot | — | — | ✅ −1.6 |
-| Rotation-ignoring bot | — | — | ✅ −1.6 |
-| Bot that reads the angle and fakes a learning curve | — | — | ❌ +1.8 (the angle lives on the client) |
+| Attack | Pursuit, old | Pursuit, #26 | **Pursuit, main (#55)** | **Mirror Hand: #26 → main** |
+| --- | --- | --- | --- | --- |
+| Human model (reference, 5 seeds) | +1.2 to +2.0 | +0.6 to +1.6 | +0.6 to +1.6 | +1.8 → **+0.8** |
+| Perfect bot (lag 0) | ✅ −1.4 | ✅ −2.0 | ✅ −1.2 | — |
+| Frame-diff solver, cursor on the estimate (selftest) | ✅ −1.4 | ✅ −2.0 | ✅ −1.2 | — |
+| Frame-diff solver, humanized (selftest: 200 ms delay + smooth noise) | ❌ +0.4 | ✅ −1.2 | ✅ −1.2 | — |
+| "Humanizer" with white noise | ❌ +0.4 | ✅ −1.2 | ✅ −1.2 | — |
+| "Humanizer" with smooth noise (5 seeds) | ❌ +0.4 to +2.0 | ⚠️ −1.2 to +1.6 | ⚠️ −1.2 to +1.6 | — |
+| **Measured live:** frame-diff on the Render stream, cursor on the estimate (1 run, lag 60 ms) | ✅ −0.6 | ✅ −1.0 | ❌ **+0.6** | — |
+| **Measured live:** frame-diff on the Render stream, humanized (3 runs) | ❌ +2.0 (2/3), +0.4 | ❌ +1.6 (2/3), ✅ −1.2 | ❌ +1.6 (2/3), ✅ −1.2 | — |
+| **Measured:** smart bot, naive, capture page (4 runs, lag 61–76 ms) | ✅ −0.6 | ✅ −1.0 to −2.0 | ❌ **+0.6 (3/4)**, ✅ −1.2 (1/4) | not run |
+| **Measured:** smart bot, humanized, capture page (6 runs) | ❌ +0.4 (5/6), +1.2 | ✅ −1.2 (5/6), ❌ +0.6 | ✅ −1.2 (5/6), ❌ +0.6 | not run |
+| Angle-cancelling bot | — | — | — | ✅ −1.6 → **0** |
+| Rotation-ignoring bot | — | — | — | ✅ −1.6 → **0** |
+| Bot that reads the angle and fakes a learning curve | — | — | — | ❌ +1.8 → +0.8 (the angle lives on the client) |
+
+**What #55 changed:** it stopped the false bot verdicts on real people (desktop, 11 sessions: 2 escalations and 4 passkeys before, 0 and 2 after; `analysis/CALIBRATION.md`), and in exchange pursuit no longer catches a solver that sits on the shape: lag 18–121 ms is the same as an anticipating person's, and `err_var` is close to 1 whenever lag is close to 0. Mirror Hand no longer catches the angle-cancelling or rotation-ignoring bot either (0 instead of −1.6). Those bots are still stopped by the passive layer and by the tests they cannot do (fallback floor, never pass). The fix is a new pursuit feature on *how* the cursor follows (team decision).
 
 **Measured runs (2026-12-05)** are `smart_bot.py` against `analysis/capture.html` on a MacBook: 3 headless + 1 stealth runs naive, 3 headless + 3 stealth runs humanized. The in-page solver is noisier than the offline one (it reads the canvas through `page.evaluate`, ~30 fps), so the naive bot's `err_var` (0.12–0.69) passes the current rule (min 0.1) and, in 3 of 4 runs, the proposed one (min 0.15); its 61–76 ms lag still gives it away. One humanized run in six passes pursuit under the proposed rules; the other families must catch it.
 
 **Live stream (2026-12-05, server PR #26 on Render):** 300/300 frames each run, solver error median 4.3–7.4 px. With the server's own paths the humanized solver passes pursuit in 2 of 3 runs **even under the proposed rules**: `err_var` came out 0.47 and 0.51 (0.065 in the third). `err_var` is a ratio (error left after removing the delay ÷ raw error), so solver noise plus the added wander push it into the human range; how far depends on the path. Pursuit alone does not stop a careful frame-differencing bot: Mirror Hand and the camera tests have to. Check against real human captures before tightening anything.
 
-**Why the humanized bots pass today:** their lag looks human (+0.8), and `corrections ≥ 3` gives +0.4 to everyone (humans and noisy bots both make ~70 speed bursts in 10 s). `overshoot` and `err_var` do catch them (−0.4 each) but are outweighed.
+**Why the humanized bots passed under the old rules:** their lag looked human (+0.8), and `corrections ≥ 3` gives +0.4 to everyone (humans and noisy bots both make ~70 speed bursts in 10 s). `overshoot` and `err_var` do catch them (−0.4 each) but are outweighed.
 
-**Proposed pursuit rules for Matei** (from synthetic data only; recalibrate at H16):
+**The rules proposed for #26** (from synthetic data; applied in PR #24, the lag part replaced by #55):
 
 | Feature | Rule | Good | Bad |
 | --- | --- | --- | --- |
@@ -41,7 +43,7 @@ A test is one signal (its rules summed, clipped to ±2). Positive = looks human.
 
 The frame-differencing solver finds the shape in 0.34 ms per frame, inside the shape on 100% of frames: recognition protects nothing; only *how* the cursor follows does.
 
-**Update after PR #55 (lag range −200–500 ms on main):** the naive solver now scores **positive** on pursuit in every measured run (+0.6 to +1.6): its lag (18–121 ms) is the same as an anticipating person's, and `err_var` tracks lag, so nothing in pursuit catches it. It is still caught by the passive layer and by the tests it cannot do (fallback floor, never pass). The humanized bots are unchanged. Details and the per-run table: `analysis/CALIBRATION.md`.
+**Since PR #55, measured:** the naive solver scores positive on pursuit in 7 of its 8 measured runs (capture page, live stream and `/play`), +0.6 to +1.6. The `/play` result cards below were read under the rules of the day (#26); the per-run table under each rule set is in `analysis/CALIBRATION.md`.
 
 ## Real app: `/play` end to end (2026-12-06)
 
