@@ -58,7 +58,7 @@ write('mirror_hand.results.bot.json', {
 // Passive
 const human = S.humanSession(7);
 write('passive.raw.json', {
-  _note: 'Truncated. `inputs` is a proposed addition to the raw format (needed for text_without_keys).',
+  _note: 'Truncated. `inputs` is needed for text_without_keys (DECISIONS #27).',
   pointer: head(human.pointer, 4),
   keys: head(human.keys, 3),
   inputs: head(human.inputs, 2),

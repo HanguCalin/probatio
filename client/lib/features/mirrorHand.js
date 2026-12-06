@@ -22,6 +22,7 @@
  *                  switches its correction off gives ~0.
  *
  * Diagnostics ({ diagnostics: true }): baseline_bias_deg (the user's own error with no rotation,
+ * signed along the direction of travel,
  * subtracted from every phase), early_err, late_err (rotated phase, fraction of θ), samples.
  *
  * Error = signed angle between the cursor's direction of motion (over ~60 ms) and the direction
@@ -40,6 +41,9 @@ const EARLY_MS = 2000;             // start of the rotated phase
 const LATE_FRACTION = 0.3;         // last 30% of the rotated phase
 const WASHOUT_MS = 1500;
 const MIN_ROTATED_MS = 4000;
+const DIRECTION_WINDOW_MS = 1000;  // direction of travel: progress along the path in this window
+const MIN_PROGRESS_FRACTION = 0.03; // less progress than 3% of the path size in it: direction unclear
+const MAX_WILD_SHARE = 0.3;        // more than 30% of a window's samples off by > 90°: not tracing, no feature
 
 export function extractMirrorHandFeatures(input, options = {}) {
   const empty = { learning_rate: null, aftereffect: null };
@@ -49,7 +53,7 @@ export function extractMirrorHandFeatures(input, options = {}) {
   if (path.length < 2 || cursor.length < 10) return withDiag(empty, options, null);
 
   const size = pathSize(path);
-  const errors = signedErrors(path, cursor, size, phases); // [{ t, err (rad) }]
+  const errors = signedErrors(path, cursor, size); // [{ t, err (rad), dir (+1/-1 along the path) }]
 
   const rotated = phases.find(p => p && p.phase === 'rotated');
   const washout = phases.find(p => p && p.phase === 'washout');
@@ -59,15 +63,23 @@ export function extractMirrorHandFeatures(input, options = {}) {
   }
 
   const theta = (rotated.angle_deg * Math.PI) / 180;
-  const rawMean = (t0, t1) => {
-    const v = errors.filter(e => e.t >= t0 && e.t < t1).map(e => e.err);
-    return v.length >= 5 ? v.reduce((s, x) => s + x, 0) / v.length : null;
-  };
-  // The user's own bias without rotation (path curvature, handedness) is subtracted from every phase.
-  const bias = baseline ? rawMean(baseline.t0, baseline.t1) ?? 0 : 0;
-  const meanIn = (t0, t1) => {
-    const m = rawMean(t0, t1);
-    return m === null ? null : { mean: (m - bias) / theta }; // fraction of the rotation, sign-aligned with it
+  const inWindow = (t0, t1) => errors.filter(e => e.t >= t0 && e.t < t1);
+  // The user's own error without rotation (mostly path curvature) is subtracted from every phase. Curvature
+  // bends the error the other way when the loop is traced the other way round, so the bias is kept per
+  // direction of travel (bias * dir) and applied with each sample's own direction.
+  const isWild = v => v.filter(e => Math.abs(e.err) > Math.PI / 2).length > MAX_WILD_SHARE * v.length;
+  const base = baseline ? inWindow(baseline.t0, baseline.t1) : [];
+  const bias = base.length >= 5 && !isWild(base) ? base.reduce((s, e) => s + e.err * e.dir, 0) / base.length : 0;
+  // A late or washout window where the cursor mostly moves against the path (|error| > 90° in more than
+  // 30% of its samples) is not someone tracing under a rotation: its mean says nothing, so the feature is
+  // left out (missing test → fallback floor) instead of being read as a bot or a superhuman learner.
+  // The first seconds of the rotation are exempt: wild spirals there are the normal first reaction.
+  const meanIn = (t0, t1, gate = true) => {
+    const v = inWindow(t0, t1);
+    if (v.length < 5) return null;
+    if (gate && isWild(v)) return null;
+    const m = v.reduce((s, e) => s + e.err - bias * e.dir, 0) / v.length;
+    return { mean: m / theta }; // fraction of the rotation, sign-aligned with it
   };
 
   const rotDur = rotated.t1 - rotated.t0;
@@ -75,7 +87,7 @@ export function extractMirrorHandFeatures(input, options = {}) {
   let early = null;
   let late = null;
   if (rotDur >= MIN_ROTATED_MS) {
-    early = meanIn(rotated.t0, rotated.t0 + EARLY_MS);
+    early = meanIn(rotated.t0, rotated.t0 + EARLY_MS, false);
     late = meanIn(rotated.t1 - rotDur * LATE_FRACTION, rotated.t1);
     if (early && late && early.mean > 0.05) {
       learning_rate = clamp((early.mean - late.mean) / early.mean, -1, 1.5);
@@ -187,7 +199,7 @@ function wrapAngle(a) {
   return a;
 }
 
-function signedErrors(path, cursor, size, phases = []) {
+function signedErrors(path, cursor, size) {
   const P = buildPath(path);
   const lookahead = LOOKAHEAD_FRACTION * size;
   const samples = [];
@@ -206,24 +218,27 @@ function signedErrors(path, cursor, size, phases = []) {
     const nearC = nearestOnPath(P, c.x, c.y);
     let ds = nearC.s - near.s;
     if (P.closed && P.total > 0) ds = ((ds + P.total / 2) % P.total + P.total) % P.total - P.total / 2;
+    ds = Math.max(-lookahead, Math.min(lookahead, ds)); // one jump must not set the direction for a second
     samples.push({ t: c.t, p, near, ds, moveDir: Math.atan2(dy, dx) });
   }
-  // The user may trace the loop either way round, and may switch between phases: the direction of
-  // travel along the path is taken per phase (samples outside every phase use the whole recording).
-  const sign = list => (list.reduce((sum, x) => sum + x.ds, 0) >= 0 ? 1 : -1);
-  const overall = sign(samples);
-  const phaseOf = t => phases.findIndex(ph => ph && t >= ph.t0 && t < ph.t1);
-  const dirs = new Map();
-  for (let k = 0; k < phases.length; k++) {
-    const inPhase = samples.filter(x => phaseOf(x.t) === k);
-    dirs.set(k, inPhase.length ? sign(inPhase) : overall);
-  }
-  return samples.map(x => {
-    const k = phaseOf(x.t);
-    const dir = k >= 0 ? dirs.get(k) : overall;
+  // The user may trace the loop either way round and may turn around at any moment (people do,
+  // when a large rotation throws them off): the direction of travel is taken locally, from the
+  // progress along the path in the second around each sample. Where that progress is too small to
+  // tell (hesitating, going back and forth), the sample is left out rather than guessed.
+  const out = [];
+  let lo = 0;
+  let hi = 0;
+  let sum = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const x = samples[i];
+    while (hi < samples.length && samples[hi].t <= x.t + DIRECTION_WINDOW_MS / 2) sum += samples[hi++].ds;
+    while (lo < hi && samples[lo].t < x.t - DIRECTION_WINDOW_MS / 2) sum -= samples[lo++].ds;
+    if (Math.abs(sum) < MIN_PROGRESS_FRACTION * size) continue;
+    const dir = sum >= 0 ? 1 : -1;
     const aim = pointAt(P, x.near.s + dir * lookahead);
-    return { t: x.t, err: wrapAngle(x.moveDir - Math.atan2(aim.y - x.p.y, aim.x - x.p.x)) };
-  });
+    out.push({ t: x.t, dir, err: wrapAngle(x.moveDir - Math.atan2(aim.y - x.p.y, aim.x - x.p.x)) });
+  }
+  return out;
 }
 
 function clamp(v, lo, hi) {

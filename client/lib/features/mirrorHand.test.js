@@ -85,6 +85,80 @@ describe('tracing direction', () => {
     const f = extractMirrorHandFeatures({ path, cursor, phases });
     expect(f.learning_rate).toBeGreaterThan(0.2);
   });
+  it('handles a user who turns around in the middle of the rotated phase', () => {
+    // The same loop traced one way, then (from 60% of the rotated phase on) the other way round.
+    SEEDS.forEach((seed, i) => {
+      const path = makeMirrorPath(seed);
+      const phases = mirrorPhases(i % 2 ? 45 : -45);
+      const fwd = humanMirror(path, phases, seed);
+      const back = humanMirror([...path].reverse(), phases, seed);
+      const rot = phases[1];
+      const turn = rot.t0 + (rot.t1 - rot.t0) * 0.6;
+      const cursor = [...fwd.filter(c => c.t < turn), ...back.filter(c => c.t >= turn)];
+      const turned = extractMirrorHandFeatures({ path, cursor, phases });
+      const straight = extractMirrorHandFeatures({ path, cursor: fwd, phases });
+      expect(Math.abs(turned.learning_rate - straight.learning_rate)).toBeLessThan(0.1);
+    });
+  });
+
+  it('leaves the feature out when the cursor mostly moves against the path', () => {
+    const path = makeMirrorPath(3);
+    const phases = mirrorPhases(45);
+    const cursor = humanMirror(path, phases, 3);
+    const rot = phases[1];
+    // Late in the rotated phase: back and forth along the loop with a little net progress (as in a real
+    // capture), so about half the samples move against the path.
+    const cum = [0];
+    for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y));
+    const at = s => {
+      s = ((s % cum.at(-1)) + cum.at(-1)) % cum.at(-1);
+      let i = 1;
+      while (i < cum.length - 1 && cum[i] < s) i++;
+      const f = (s - cum[i - 1]) / (cum[i] - cum[i - 1] || 1);
+      return { x: path[i - 1].x + (path[i].x - path[i - 1].x) * f, y: path[i - 1].y + (path[i].y - path[i - 1].y) * f };
+    };
+    const late = rot.t1 - (rot.t1 - rot.t0) * 0.3;
+    const wild = cursor.map(c => {
+      if (c.t < late || c.t >= rot.t1) return c;
+      const u = c.t - late;
+      return { ...c, ...at(0.03 * u + 40 * Math.sin(u / 120)) };
+    });
+    expect(extractMirrorHandFeatures({ path, cursor: wild, phases }).learning_rate).toBeNull();
+    expect(extractMirrorHandFeatures({ path, cursor, phases }).learning_rate).not.toBeNull();
+  });
+});
+
+describe('unclear direction and jumps', () => {
+  it('a long pause mid-rotation (no progress) leaves those samples out instead of guessing', () => {
+    const path = makeMirrorPath(4);
+    const phases = mirrorPhases(45);
+    const cursor = humanMirror(path, phases, 4);
+    const rot = phases[1];
+    const t0 = rot.t0 + 4000;
+    const hold = cursor.find(c => c.t >= t0);
+    // 1.5 s of tiny jitter on one spot: moving, but no progress along the path.
+    const paused = cursor.map(c => (c.t >= t0 && c.t < t0 + 1500 ? { ...c, x: hold.x + 3 * Math.sin(c.t / 30), y: hold.y + 3 * Math.cos(c.t / 30) } : c));
+    const a = extractMirrorHandFeatures({ path, cursor, phases }, { diagnostics: true });
+    const b = extractMirrorHandFeatures({ path, cursor: paused, phases }, { diagnostics: true });
+    expect(b.samples).toBeLessThan(a.samples);
+    expect(Math.abs(b.learning_rate - a.learning_rate)).toBeLessThan(0.1);
+  });
+
+  it('one big jump does not set the direction for the second around it', () => {
+    const path = makeMirrorPath(2);
+    const phases = mirrorPhases(-45);
+    const cursor = humanMirror(path, phases, 2);
+    const rot = phases[1];
+    const tj = rot.t1 - 2000; // inside the late window
+    // At tj the cursor jumps back along the loop (a glitch) and carries on tracing from there: one huge
+    // progress step against the direction of travel, then normal progress again.
+    const i = cursor.findIndex(c => c.t >= tj);
+    const lag = 90; // samples: the jump lands where the cursor was ~0.75 s earlier
+    const jumped = cursor.map((c, k) => (k >= i && c.t < rot.t1 ? { ...c, x: cursor[k - lag].x, y: cursor[k - lag].y } : c));
+    const a = extractMirrorHandFeatures({ path, cursor, phases });
+    const b = extractMirrorHandFeatures({ path, cursor: jumped, phases });
+    expect(Math.abs(b.learning_rate - a.learning_rate)).toBeLessThan(0.1);
+  });
 });
 
 describe('separating humans from bots (synthetic)', () => {
