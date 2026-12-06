@@ -184,8 +184,8 @@ def test_canary_with_skipped_tests_is_a_human_step_up_not_escalation():
 
 
 def test_mixed_family_keeps_bot_evidence():
-    # Good pursuit (+1.6) and robotic mirror hand (-1.6): motor = +1.6 - 1.6 = 0, not max = +1.6.
-    good, bad = signal_for_test("pursuit", HUMAN["pursuit"]), signal_for_test("mirror_hand", BOT["mirror_hand"])
+    # Good mirror hand (+0.8) and robotic pursuit (-1.2): motor = +0.8 - 1.2 = -0.4, not max = +0.8.
+    good, bad = signal_for_test("mirror_hand", HUMAN["mirror_hand"]), signal_for_test("pursuit", BOT["pursuit"])
     assert good.score > 0 > bad.score
     fams = family_scores([good, bad])
     assert abs(fams["motor"] - (good.score + bad.score)) < 1e-9 and fams["motor"] < good.score
@@ -226,3 +226,68 @@ def test_decision_26_corrections_is_no_evidence():
 def test_decision_26_boundaries(feature, below, at):
     base = _contract_example("pursuit.results.json")["features"]
     assert signal_for_test("pursuit", {**base, feature: at}).score > signal_for_test("pursuit", {**base, feature: below}).score
+
+
+# --- H16 calibration, partial (Matei): lag floor -200 ms, Mirror Hand never counts against anyone. ---
+
+def _hit(features, label):
+    return next(s for s, r in signal_for_test("pursuit", features).reasons if r.startswith(label))
+
+
+def _lag_hit(features):
+    return _hit(features, "Pursuit lag")
+
+
+@pytest.mark.parametrize("lag, hit", [(-200, 0.6), (-50, 0.6), (20, 0.6), (99, 0.6), (500, 0.6),
+                                      (-201, -1.0), (501, -1.0)])
+def test_h16_anticipation_is_not_penalised(lag, hit):
+    # People anticipate a smooth path: a lag under 100 ms, even negative, is human (pursuit.js measures from -200).
+    assert _lag_hit({**HUMAN["pursuit"], "lag_ms": lag}) == hit
+
+
+def test_h16_anticipating_human_keeps_full_pursuit_score():
+    for lag in (-50, 20):
+        assert round(signal_for_test("pursuit", {**HUMAN["pursuit"], "lag_ms": lag}).score, 6) == 1.6
+
+
+def test_h16_mirror_hand_never_counts_against_anyone():
+    for features in (BOT["mirror_hand"], _contract_example("mirror_hand.results.bot.json")["features"],
+                     {"learning_rate": -0.96, "aftereffect": -0.17}, {"learning_rate": 1.5, "aftereffect": 0.0}):
+        s = signal_for_test("mirror_hand", features)
+        assert s.score == 0 and s.reasons == []
+    # A clear aftereffect is still good evidence; the learning rate alone is not.
+    for ae in (0.05, 0.22, 1.04):
+        assert signal_for_test("mirror_hand", {"learning_rate": 2.0, "aftereffect": ae}).score == 0.8
+
+
+def test_h16_iphone_session_scores_positive_on_pursuit():
+    # The only real phone session in the live app: lag 379 ms and err_var 0.706 are measured; overshoot and
+    # corrections are assumed. Guards against tightening err_var or the lag upper bound (passes on the old
+    # weights too, on purpose), so the assertions depend only on the measured values.
+    iphone = {"lag_ms": 379, "overshoot": 0.08, "corrections": 40, "err_var": 0.706}
+    assert _lag_hit(iphone) == 0.6
+    assert _hit(iphone, "Pursuit error variability") == 0.6
+    assert signal_for_test("pursuit", iphone).score > 0
+
+
+def test_h16_known_regression_naive_bots_pass_pursuit():
+    # Accepted with the partial H16 (Matei): the lag floor no longer catches naive bots; err_var stays 0.15
+    # to keep phone users; the fallback floor holds the decision.
+    stealth = {"lag_ms": 51, "overshoot": 1.8, "corrections": 40, "err_var": 0.96}   # /play naive --stealth
+    in_page = {"lag_ms": 62, "overshoot": 0.03, "corrections": 40, "err_var": 0.3}   # naive in-page solver
+    assert round(signal_for_test("pursuit", stealth).score, 6) == 1.6
+    assert round(signal_for_test("pursuit", in_page).score, 6) == 0.6
+    out = score(ScoreInput(risk="low", planned_tests=["pursuit", "mirror_hand", "hand_over_face"],
+                           results={"pursuit": stealth}, passive=HUMAN_PASSIVE, trap_fields={}, traps=[]))
+    assert out.decision == "step_up"
+
+
+def test_h16_bot_still_negative_on_pursuit_and_escalated():
+    assert round(signal_for_test("pursuit", BOT["pursuit"]).score, 6) == -1.2
+    assert run(BOT, BOT_PASSIVE).decision == "escalate"
+    # Clean automation flags too: the score alone escalates (laptop plan and the full plan).
+    laptop = ["pursuit", "mirror_hand", "hand_over_face"]
+    out = score(ScoreInput(risk="low", planned_tests=laptop, results={t: BOT[t] for t in laptop},
+                           passive=AGENT_PASSIVE, trap_fields={}, traps=[]))
+    assert out.families["motor"] < 0 and out.decision == "escalate"
+    assert run(BOT, AGENT_PASSIVE).decision == "escalate"
