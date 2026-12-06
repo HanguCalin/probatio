@@ -181,6 +181,15 @@ describe("PlayFlow", () => {
     expect((await screen.findByTestId("test-next-btn")).textContent).toContain("Continue without camera");
     const row = screen.getByText("Hand over face").closest("li");
     expect(row?.textContent).toContain("Skipped");
+    expect(screen.getByText(/never counted as a sign of a bot/)).toBeTruthy();
+  });
+
+  it("the privacy notice is on the intro, before the camera is asked for", async () => {
+    render(<PlayFlow />);
+    await startBtn();
+    const notice = screen.getByRole("region", { name: /Processed on your/ });
+    expect(notice.textContent).toMatch(/never leave this/);
+    expect(perms.requestCamera).not.toHaveBeenCalled();
   });
 
   it("a failed first load shows Try again, which loads a session", async () => {
@@ -242,6 +251,16 @@ describe("PlayFlow", () => {
     expect(again.textContent).toContain("Start the check");
     fireEvent.click(again);
     expect(((await screen.findByTestId("sensors-allow-btn")) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("camera skipped with no camera test in the plan: the gate says Skipped, no skipped-test note", async () => {
+    perms.requestCamera.mockResolvedValue("denied");
+    api.createSession.mockResolvedValue({ ...laptopSession(), plan: laptopSession().plan.filter((p) => p.test !== "hand_over_face") });
+    render(<PlayFlow />);
+    fireEvent.click(await allowBtn());
+    fireEvent.click(await screen.findByTestId("test-next-btn"));
+    expect(screen.getByText("Camera").closest("li")?.textContent).toContain("Skipped");
+    expect(screen.queryByText(/never counted as a sign of a bot/)).toBeNull();
   });
 
   it("a plan with no tests left does not promise any", async () => {

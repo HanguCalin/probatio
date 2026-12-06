@@ -417,6 +417,13 @@ export function PlayFlow() {
           </p>
         )}
 
+        {step === 0 && !asked && (
+          <>
+            <PrivacyPanel device={device} />
+            <p className="mt-4 text-[15px] text-muted">{gates[0].what}</p>
+          </>
+        )}
+
         {/* Mounted before the answer arrives, so screen readers announce the camera and motion result. */}
         {step === 0 && (
           <div ref={accessRef} role="status">
@@ -450,6 +457,7 @@ export function PlayFlow() {
         )}
 
         <GateList gates={gates} step={step} outcomeOf={(i) => outcomeOf(flow, i)} />
+        {gates.some((_, i) => i > 0 && outcomeOf(flow, i) === "skipped") && <SkippedNote />}
 
         {/* Below the gate list, out of the reading flow (X-ray shows it plainly). Hidden-code copies only:
             the faint ones sit with the fine print at the bottom of the page. */}
@@ -458,12 +466,6 @@ export function PlayFlow() {
           <TrapLayer key={session.session_id} traps={session.traps} xray={xray} placement="hidden_dom" />
         </div>
 
-        {step === 0 && !asked && (
-          <>
-            <PrivacyPanel device={device} />
-            <p className="mt-4 text-[15px] text-muted">{gates[0].what}</p>
-          </>
-        )}
 
         {/* The bank phone has nothing to offer here once done: no empty sticky bar. */}
         {!(done && joining) && (
@@ -708,11 +710,43 @@ function AccessRow({
   );
 }
 
+/** Shown before the camera prompt. Every claim here must stay true (AGENTS.md §7): MediaPipe runs in
+ *  the browser (WebAssembly), its telemetry is answered locally (lib/vision/mediapipe.ts), and only the
+ *  computed features are posted. Not "anonymous": results are tied to the session (and a passkey). */
 function PrivacyPanel({ device }: { device: Device }) {
   return (
-    <p className="mt-5 flex items-start gap-3 border-2 border-graphite bg-panel px-4 py-3 text-[15px] leading-snug">
-      <Pictogram name="lock" size={22} className="mt-px shrink-0" />
-      <span>Video stays on this {device}. Only timings and scores are sent.</span>
+    <section
+      aria-labelledby="privacy-title"
+      className="mt-5 flex items-start gap-3 border-2 border-graphite bg-panel px-4 py-3"
+    >
+      <Pictogram name="lock" size={22} className="mt-1 shrink-0" />
+      <div>
+        <h2 id="privacy-title" className="text-[17px] font-extrabold leading-snug">
+          Processed on your {device}
+        </h2>
+        <p className="mt-1 text-[15px] leading-snug">
+          Camera frames are analysed inside your browser and never leave this {device}. No video, photos or
+          face data are uploaded or stored. Only scores and timings, worked out on this {device}, are sent.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+/** Why a skipped test is fine. Shown only for a skipped planned test, not for the camera gate alone.
+ *  True to server/scoring.py: a test not completed routes to the passkey step-up (fallback floor), never
+ *  to "escalate" on its own; it is not re-weighted into an easy pass either. */
+function SkippedNote() {
+  return (
+    <p
+      className="mt-4 flex items-start gap-3 border-2 border-graphite bg-panel px-4 py-3 text-[15px] leading-snug"
+    >
+      <Pictogram name="dash" size={22} className="mt-px shrink-0" />
+      <span>
+        <strong className="font-extrabold">Skipped a test? That&apos;s fine.</strong> A missing camera, sensor or a
+        test you can&apos;t do is never counted as a sign of a bot. Instead you&apos;ll usually confirm with your
+        passkey, with a lower limit.
+      </span>
     </p>
   );
 }

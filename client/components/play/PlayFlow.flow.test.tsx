@@ -135,6 +135,14 @@ describe("PlayFlow test gates and result", () => {
     await screen.findByTestId("result-card");
     expect(api.postResults).not.toHaveBeenCalled();
     expect(row().textContent).toContain("Skipped");
+    expect(screen.getByText(/never counted as a sign of a bot/)).toBeTruthy();
+  });
+
+  it("no skipped test → no skipped note", async () => {
+    await toFirstTest();
+    fireEvent.click(screen.getByText("stub-complete"));
+    await screen.findByTestId("result-card");
+    expect(screen.queryByText(/never counted as a sign of a bot/)).toBeNull();
   });
 
   it("two completes in one tick post once", async () => {
