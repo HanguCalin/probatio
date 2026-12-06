@@ -55,14 +55,41 @@ describe("PasskeyStep", () => {
     expect(pk.saveCredential).toHaveBeenCalledWith("c1");
   });
 
-  it("still step_up after the sign-in (the usual low-risk case): says it worked and doesn't offer the same button again", async () => {
+  it("still step_up after the sign-in: 'confirmed' only when the server's answer says it counted; no second button", async () => {
+    const counted = { ...r("step_up"), reasons: ["Tests not completed (Pursuit): passkey confirmed, lower limit applies"] };
     pk.runPasskey.mockResolvedValue({ ok: true, credential_id: "c1" });
-    api.finishSession.mockResolvedValue(r("step_up"));
+    api.finishSession.mockResolvedValue(counted);
     const { rerender } = render(<PasskeyStep session={session} result={r("step_up")} onUpdated={vi.fn()} />);
     fireEvent.click(signInBtn());
-    await screen.findByText(/Passkey confirmed/);
-    rerender(<PasskeyStep session={session} result={r("step_up")} onUpdated={vi.fn()} />);
+    await waitFor(() => expect(api.finishSession).toHaveBeenCalled());
+    rerender(<PasskeyStep session={session} result={counted} onUpdated={vi.fn()} />);
+    await screen.findByText(/^Passkey confirmed/);
     expect(screen.queryByTestId("passkey-btn")).toBeNull();
+  });
+
+  it("a sign-in the server didn't count (passkey saved after the check started): no 'confirmed', says why", async () => {
+    const notCounted = { ...r("step_up"), reasons: ["High-risk action: confirm with a passkey you registered earlier"] };
+    pk.runPasskey.mockResolvedValue({ ok: true, credential_id: "new" });
+    api.finishSession.mockResolvedValue(notCounted);
+    const { rerender } = render(<PasskeyStep session={session} result={r("step_up")} onUpdated={vi.fn()} />);
+    fireEvent.click(signInBtn());
+    await screen.findByText(/Your passkey went through, but the result is still one more step/);
+    rerender(<PasskeyStep session={session} result={notCounted} onUpdated={vi.fn()} />);
+    expect(screen.queryByText(/Passkey confirmed/)).toBeNull();
+    expect(screen.queryByTestId("passkey-btn")).toBeNull();
+    cleanup();
+    // The bank phone signed in before its first /finish: the same rule from the first render.
+    render(<PasskeyStep session={session} result={notCounted} signedIn onUpdated={vi.fn()} />);
+    expect(screen.queryByText(/Passkey confirmed/)).toBeNull();
+    expect(screen.getByText(/saved before the check started/)).toBeTruthy();
+  });
+
+  it("signed in on another step-up (hidden page hint): neutral message, no claim about when the passkey was saved", () => {
+    const trap = { ...r("step_up"), reasons: ["Hidden page hint followed: confirm in person"] };
+    render(<PasskeyStep session={session} result={trap} signedIn onUpdated={vi.fn()} />);
+    expect(screen.getByText("Your passkey went through, but the result is still one more step: the reasons above say why.")).toBeTruthy();
+    expect(screen.queryByText(/saved before the check started/)).toBeNull();
+    expect(screen.queryByText(/Passkey confirmed/)).toBeNull();
   });
 
   it("a cancelled sign-in can be retried, and offers to save a passkey; saving registers it", async () => {

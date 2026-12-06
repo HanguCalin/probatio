@@ -14,12 +14,27 @@ export const secondary =
   "min-h-14 w-full rounded-[10px] border-2 border-graphite bg-floor px-6 py-2.5 text-[18px] leading-tight font-semibold transition-colors duration-150 hover:bg-panel disabled:cursor-wait disabled:opacity-70";
 
 const MESSAGES: Partial<Record<Outcome, string>> = {
-  signed_in: "Passkey confirmed. This check still needs a lower limit.",
   cancelled: "The passkey didn't go through. Try again, or if this device has no passkey for this site yet, save one now: it confirms your next check.",
   update_error: "Your passkey worked, but we couldn't update your result. Try again.",
   saved: "Passkey saved. Next time it confirms the check in one tap.",
   save_error: "The passkey wasn't saved. You can try again.",
 };
+
+/**
+ * Whether the server counted the sign-in on a step-up. Only its answer knows: a passkey saved after the
+ * session started signs in fine but confirms nothing (server/passkeys.py). The reason server/scoring.py
+ * gives for a counted sign-in says so; if that wording changes, the screen shows the neutral message,
+ * never a false "confirmed".
+ */
+const passkeyCounted = (r: FinishResponse) => r.reasons.some((x) => /passkey confirmed/i.test(x));
+/** The server's reason when a high-risk check still wants an earlier passkey (same fail-safe idea). */
+const needsEarlierPasskey = (r: FinishResponse) => r.reasons.some((x) => /registered earlier/i.test(x));
+
+function signedInMessage(r: FinishResponse): string {
+  if (passkeyCounted(r)) return "Passkey confirmed. This check still needs a lower limit.";
+  const base = "Your passkey went through, but the result is still one more step: the reasons above say why.";
+  return needsEarlierPasskey(r) ? `${base} Only a passkey this device saved before the check started can confirm it.` : base;
+}
 
 /**
  * The passkey step after /finish (contracts §1). A step-up can be confirmed with a passkey this device
@@ -99,7 +114,8 @@ export function PasskeyStep({
   const showSignIn = stepUp && outcome !== "signed_in" && outcome !== "update_error" && outcome !== "saved";
   const showSave =
     outcome !== "saved" && (stepUp ? outcome === "cancelled" || outcome === "save_error" : !savedCredential());
-  const message = MESSAGES[outcome];
+  const message =
+    outcome === "signed_in" ? signedInMessage(result) : MESSAGES[outcome];
 
   return (
     <div className="mt-4 flex flex-col gap-3" aria-live="polite">

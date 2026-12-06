@@ -9,8 +9,8 @@ import { resetTraps, setActiveTraps } from "@/lib/traps/store";
 import { TrapLayer } from "@/components/traps/TrapLayer";
 import { useXray } from "@/components/traps/useXray";
 import { resetPassive, setCameraLabel, startPassive } from "@/lib/passive";
-import { savedCredential } from "@/lib/passkey";
-import { ApiError, createSession, isMock, joinSession, postResults, warmUp, type JoinResult } from "@/lib/api/client";
+import { passkeysSupported, savedCredential } from "@/lib/passkey";
+import { ApiError, createSession, getSessionStatus, isMock, joinSession, postResults, warmUp, type JoinResult } from "@/lib/api/client";
 import { setMockOnly } from "@/lib/api/mock";
 import { isTestId } from "@/lib/api/plans";
 import type { Actor, CreateSessionBody, Device, PlanItem, Session, TestId } from "@/lib/api/types";
@@ -105,7 +105,8 @@ export function PlayFlow() {
   const [posting, setPosting] = useState(false);
   const [expired, setExpired] = useState(false);
   // Bank phone side: this page runs the laptop's session B, so there is no new session to start.
-  const [joinState, setJoinState] = useState<"none" | "open" | "finished" | "bad_link">("none");
+  // "step_up": B already finished with a step-up; the passkey sign-in is offered again (reload, second scan).
+  const [joinState, setJoinState] = useState<"none" | "open" | "finished" | "step_up" | "bad_link">("none");
   const joining = joinState !== "none";
   // Each test reports once; a late or second callback (socket onclose after unmount, a timer after
   // skip) for a step already handled is ignored, however many steps later it arrives. A ref, so two
@@ -149,14 +150,20 @@ export function PlayFlow() {
     }
     // Wake a sleeping server first: its first answer can take ~1 min, past the request timeout.
     warmUp()
-      .then((): Promise<JoinResult> =>
-        join ? joinSession(join) : createSession(sessionBody(d)).then((session) => ({ kind: "open", session })),
-      )
+      .then(async (): Promise<JoinResult | { kind: "step_up" }> => {
+        if (!join) return { kind: "open", session: await createSession(sessionBody(d)) };
+        const r = await joinSession(join);
+        // A finished B can still take the passkey sign-in and a new /finish while it hasn't expired
+        // (contracts §1), so a step-up offers it again. Pass and escalate are final.
+        if (r.kind !== "finished" || !passkeysSupported()) return r;
+        return (await getSessionStatus(join)).decision === "step_up" ? { kind: "step_up" } : r;
+      })
       .then((r) => {
         if (cancelled) return;
-        setJoinState(!join ? "none" : r.kind === "finished" ? "finished" : "open");
+        setJoinState(!join ? "none" : r.kind === "finished" || r.kind === "step_up" ? r.kind : "open");
         if (r.kind === "expired") return setExpired(true);
         if (r.kind === "finished") return;
+        if (r.kind === "step_up") return setSession({ ...join!, plan: [], traps: [] });
         // Session B is always a phone session (contracts §6 step 1): its plan needs the motion prompt
         // even where the device check guesses "laptop" (an iPad reporting as a Mac, desktop mode).
         setDevice(join ? "phone" : d);
@@ -279,6 +286,17 @@ export function PlayFlow() {
           <div className="mt-6">
             <PrimaryButton onClick={retry}>Try again</PrimaryButton>
           </div>
+        </div>
+      </Shell>
+    );
+  }
+
+  if (joinState === "step_up" && session) {
+    return (
+      <Shell head={<Head status={null} home={false} />}>
+        <SignBand stepKey={0} gate={null} number={null} advance={false} />
+        <div className="mx-auto w-full max-w-xl px-5 lg:max-w-3xl">
+          <ResultScreen key={session.session_id} session={session} confirmFirst resumed onExpired={() => setExpired(true)} />
         </div>
       </Shell>
     );
