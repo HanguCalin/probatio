@@ -69,6 +69,14 @@ describe("PlayFlow", () => {
     expect(logo.getAttribute("href")).toBe("/");
   });
 
+  it("the logo links to / on the load-error screen", async () => {
+    api.createSession.mockRejectedValueOnce(new Error("offline"));
+    render(<PlayFlow />);
+    await screen.findByRole("button", { name: /Try again/ });
+    const logo = within(screen.getByRole("banner")).getByRole("link", { name: "Probatio" });
+    expect(logo.getAttribute("href")).toBe("/");
+  });
+
   /** jsdom has no layout: make the action bar sticky (phones) or static (lg:) and give it a height. */
   function fakeBar(position: "sticky" | "static", height: number) {
     const real = window.getComputedStyle;

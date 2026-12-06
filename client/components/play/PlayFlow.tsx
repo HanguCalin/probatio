@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { TEST_COMPONENTS } from "@/components/tests/registry";
 import { completeFeatures, FEATURE_KEYS, type TestProps, type TestResult } from "@/components/tests/types";
@@ -17,6 +16,7 @@ import type { Actor, CreateSessionBody, Device, PlanItem, Session, TestId } from
 import { hasAsked, nextOpen, outcomeOf, type FlowState, type Need, type Outcome } from "@/lib/flow";
 import { cameraUnavailableReason, detectDevice, openedCameraLabel, requestCamera, requestMotion, type Access } from "@/lib/permissions";
 import { Pictogram, type PictogramName } from "./Pictogram";
+import { HeadRule } from "@/components/site/SiteHead";
 
 /** The server expires sessions after 15 min (server/config.py); renew one older than this on Start. */
 const SESSION_MAX_AGE_MS = 10 * 60 * 1000;
@@ -235,7 +235,7 @@ export function PlayFlow() {
 
   if (joinState === "bad_link") {
     return (
-      <Shell head={<Head status={null} />}>
+      <Shell head={<HeadRule home />}>
         <div className="mx-auto w-full max-w-xl px-5 pt-8">
           <h1 className="text-[28px] font-extrabold leading-tight">This code doesn&apos;t work</h1>
           <p className="mt-3 text-[17px] leading-relaxed">
@@ -248,7 +248,7 @@ export function PlayFlow() {
 
   if (joining && (expired || joinState === "finished")) {
     return (
-      <Shell head={<Head status={null} />}>
+      <Shell head={<HeadRule home />}>
         <div className="mx-auto w-full max-w-xl px-5 pt-8">
           <h1 className="text-[28px] font-extrabold leading-tight">
             {expired ? "This payment check timed out" : "This payment check is already done"}
@@ -265,7 +265,7 @@ export function PlayFlow() {
 
   if (expired) {
     return (
-      <Shell head={<Head status={null} />}>
+      <Shell head={<HeadRule home />}>
         <div className="mx-auto w-full max-w-xl px-5 pt-8">
           <h1 className="text-[28px] font-extrabold leading-tight">This check timed out</h1>
           <p className="mt-3 text-[17px] leading-relaxed">A check stays open for 15 minutes. Start a fresh one; it only takes a minute.</p>
@@ -279,7 +279,7 @@ export function PlayFlow() {
 
   if (loadError) {
     return (
-      <Shell head={<Head status={null} />}>
+      <Shell head={<HeadRule home />}>
         <div className="mx-auto w-full max-w-xl px-5 pt-8">
           <h1 className="text-[28px] font-extrabold leading-tight">We couldn&apos;t start the check</h1>
           <p className="mt-3 text-[17px] leading-relaxed">The server didn&apos;t answer. Check your connection, then try again.</p>
@@ -293,8 +293,8 @@ export function PlayFlow() {
 
   if (joinState === "step_up" && session) {
     return (
-      <Shell head={<Head status={null} home={false} />}>
-        <SignBand stepKey={0} gate={null} number={null} advance={false} />
+      <Shell head={<HeadRule />}>
+        <GateBand stepKey={0} gate={null} number={null} advance={false} />
         <div className="mx-auto w-full max-w-xl px-5 lg:max-w-3xl">
           <ResultScreen key={session.session_id} session={session} confirmFirst resumed onExpired={() => setExpired(true)} />
         </div>
@@ -304,7 +304,7 @@ export function PlayFlow() {
 
   if (!session || !device) {
     return (
-      <Shell head={<Head status={null} />}>
+      <Shell head={<HeadRule home />}>
         <p className="mx-auto w-full max-w-xl px-5 pt-8 text-[17px]" role="status">
           Preparing your tests…
         </p>
@@ -403,8 +403,8 @@ export function PlayFlow() {
   const home = !joining && (done || (step === 0 && !ready));
 
   return (
-    <Shell head={<Head status={status} home={home} />}>
-      <SignBand stepKey={step} gate={current} number={done ? null : step + 1} advance={step > 0} />
+    <Shell head={<HeadRule home={home} status={status} />}>
+      <GateBand stepKey={step} gate={current} number={done ? null : step + 1} advance={step > 0} />
 
       <div className="mx-auto flex w-full max-w-xl flex-1 flex-col px-5 lg:max-w-3xl">
         {step === 0 && !asked && (
@@ -547,25 +547,7 @@ function Shell({ head, children }: { head: React.ReactNode; children: React.Reac
   );
 }
 
-/** `home`: the logo links to `/`. Off while a run is under way. */
-function Head({ status, home = true }: { status: string | null; home?: boolean }) {
-  return (
-    <header className="border-b-2 border-graphite">
-      <div className="mx-auto flex w-full max-w-xl items-center justify-between gap-4 px-5 py-3.5 lg:max-w-3xl">
-        {home ? (
-          <Link href="/" className="-my-2.5 py-2.5 text-[17px] font-extrabold no-underline hover:underline">
-            Probatio
-          </Link>
-        ) : (
-          <span className="text-[17px] font-extrabold">Probatio</span>
-        )}
-        {status && <span className="text-right text-[14px] font-semibold tabular-nums">{status}</span>}
-      </div>
-    </header>
-  );
-}
-
-function SignBand({
+function GateBand({
   stepKey,
   gate,
   number,
