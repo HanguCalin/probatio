@@ -735,7 +735,7 @@ function PrimaryButton({
       onClick={onClick}
       disabled={busy}
       aria-busy={busy || undefined}
-      className="on-graphite flex min-h-16 w-full items-center justify-between gap-4 rounded-[10px] bg-graphite px-6 py-3 text-left text-[21px] leading-tight font-extrabold text-panel transition-colors duration-150 hover:bg-graphite-hover active:translate-y-px disabled:cursor-wait disabled:opacity-70"
+      className="flex min-h-16 w-full items-center justify-between gap-4 rounded-[10px] bg-graphite px-6 py-3 text-left text-[21px] leading-tight font-extrabold text-panel hover:bg-graphite-hover active:translate-y-px disabled:cursor-wait disabled:opacity-70"
     >
       <span>{children}</span>
       <Pictogram name="arrow" size={28} className="shrink-0 text-sign" />
@@ -757,7 +757,7 @@ function SecondaryButton({
       type="button"
       data-testid={testId}
       onClick={onClick}
-      className="min-h-14 w-full rounded-[10px] border-2 border-graphite px-6 py-2.5 text-[18px] leading-tight font-semibold transition-colors duration-150 hover:bg-panel"
+      className="min-h-14 w-full rounded-[10px] border-2 border-graphite px-6 py-2.5 text-[18px] leading-tight font-semibold hover:bg-panel"
     >
       {children}
     </button>

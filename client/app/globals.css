@@ -31,14 +31,32 @@ html {
   color: var(--color-graphite);
 }
 
-:focus-visible {
-  outline: 3px solid var(--color-graphite);
-  outline-offset: 3px;
-}
+/* Layered (base) so a component's utility, e.g. focus-visible:outline-offset-[-3px], can still override it.
+   That means any Tailwind utility beats these rules: never put outline-none / outline-hidden on a button
+   or link, it removes the focus ring. */
+@layer base {
+  /* Controls: hover and focus colours change over 150ms. The ring's colour is transparent at rest so focus
+     fades it in; its style stays none at rest, so forced-colours mode draws no ring on unfocused controls. */
+  a, button, summary, [role="button"] {
+    outline: 3px none transparent;
+    outline-offset: 3px;
+    transition-property: color, background-color, border-color, text-decoration-color, outline-color;
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
+  }
 
-.on-graphite :focus-visible,
-.on-graphite:focus-visible {
-  outline-color: var(--color-sign);
+  /* The ring sits 3px off the element, on the ground behind it, so it takes the ground's colour rule:
+     graphite on the floor and panels (11.05:1 on floor, 13.83:1 on panel), also around graphite buttons. */
+  :focus-visible {
+    outline: 3px solid var(--color-graphite);
+    outline-offset: 3px;
+  }
+
+  /* Yellow only inside a graphite ground (band, panel), 9.15:1. Never on the element itself:
+     a graphite button sits on the floor, where yellow would be 1.21:1. */
+  .on-graphite :focus-visible {
+    outline-color: var(--color-sign);
+  }
 }
 
 h1, h2 {
@@ -60,6 +78,8 @@ a {
   animation: sign-advance 320ms var(--ease-out-expo) both;
 }
 
+/* Unlayered on purpose: it beats any layered rule, so a transition utility added to a control later can't bring motion back. */
 @media (prefers-reduced-motion: reduce) {
   .sign-advance { animation: none; }
+  a, button, summary, [role="button"] { transition: none; }
 }

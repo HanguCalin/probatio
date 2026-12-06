@@ -5,7 +5,7 @@ export function SkipButton({ onSkip, label = "Skip this test" }: { onSkip(): voi
       type="button"
       data-testid="test-skip-btn"
       onClick={onSkip}
-      className="min-h-14 w-full rounded-[10px] border-2 border-graphite px-6 py-2.5 text-[18px] leading-tight font-semibold transition-colors duration-150 hover:bg-panel"
+      className="min-h-14 w-full rounded-[10px] border-2 border-graphite px-6 py-2.5 text-[18px] leading-tight font-semibold hover:bg-panel"
     >
       {label}
     </button>

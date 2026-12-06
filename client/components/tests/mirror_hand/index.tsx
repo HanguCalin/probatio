@@ -277,7 +277,7 @@ export default function Test({ params, reducedMotion, onComplete, onSkip }: Test
         <button
           type="button"
           onClick={start}
-          className="on-graphite flex min-h-16 w-full items-center justify-between gap-4 rounded-[10px] bg-graphite px-6 py-3 text-left text-[21px] leading-tight font-extrabold text-panel transition-colors duration-150 hover:bg-graphite-hover active:translate-y-px"
+          className="flex min-h-16 w-full items-center justify-between gap-4 rounded-[10px] bg-graphite px-6 py-3 text-left text-[21px] leading-tight font-extrabold text-panel hover:bg-graphite-hover active:translate-y-px"
         >
           <span>Start tracing</span>
           <Pictogram name="arrow" size={28} className="shrink-0 text-sign" />

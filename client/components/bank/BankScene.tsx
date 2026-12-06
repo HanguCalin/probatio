@@ -181,7 +181,7 @@ export function BankScene() {
       <header className="border-b-2 border-graphite">
         <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4 px-5 py-3.5">
           <span className="flex items-baseline gap-3">
-            <Link href="/" className="-my-2 py-2 text-[21px] font-extrabold no-underline hover:underline">
+            <Link href="/" className="-my-2 py-2 text-[21px] font-extrabold underline decoration-transparent hover:decoration-current">
               Nummus
             </Link>
             <span className="text-[14px] font-semibold text-muted">Fictional bank</span>
@@ -473,7 +473,7 @@ function PrimaryButton({
       onClick={onClick}
       disabled={busy}
       aria-busy={busy || undefined}
-      className="on-graphite flex min-h-16 w-full items-center justify-between gap-4 rounded-[10px] bg-graphite px-6 py-3 text-left text-[21px] leading-tight font-extrabold text-panel transition-colors duration-150 hover:bg-graphite-hover active:translate-y-px disabled:cursor-wait disabled:opacity-70"
+      className="flex min-h-16 w-full items-center justify-between gap-4 rounded-[10px] bg-graphite px-6 py-3 text-left text-[21px] leading-tight font-extrabold text-panel hover:bg-graphite-hover active:translate-y-px disabled:cursor-wait disabled:opacity-70"
     >
       <span>{children}</span>
       <Pictogram name="arrow" size={28} className="shrink-0 text-sign" />
@@ -486,7 +486,7 @@ function SecondaryButton({ children, onClick }: { children: React.ReactNode; onC
     <button
       type="button"
       onClick={onClick}
-      className="min-h-14 w-full rounded-[10px] border-2 border-graphite px-6 py-2.5 text-[18px] leading-tight font-semibold transition-colors duration-150 hover:bg-panel"
+      className="min-h-14 w-full rounded-[10px] border-2 border-graphite px-6 py-2.5 text-[18px] leading-tight font-semibold hover:bg-panel"
     >
       {children}
     </button>

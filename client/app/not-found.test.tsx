@@ -22,14 +22,11 @@ describe("404 page", () => {
     expect(links[0].className.split(" ")).toContain("min-h-16");
   });
 
-  it("drops colour transitions for reduced motion and hides pictograms from screen readers", () => {
+  it("leaves transitions to the global control rule and hides pictograms from screen readers", () => {
     const { container } = render(<NotFound />);
     expect(container.querySelector(".sign-advance")).toBeNull();
-    const animated = container.querySelectorAll("[class*='transition-']");
-    expect(animated.length).toBe(1); // the home link
-    for (const el of animated) {
-      expect(el.className.split(" ")).toContain("motion-reduce:transition-none");
-    }
+    // globals.css fades links and buttons and turns that off for reduced motion; no per-element override.
+    expect(container.querySelectorAll("[class*='transition']").length).toBe(0);
     const svgs = container.querySelectorAll("svg");
     expect(svgs.length).toBeGreaterThan(0);
     for (const svg of svgs) expect(svg.getAttribute("aria-hidden")).toBe("true");

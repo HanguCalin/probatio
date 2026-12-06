@@ -29,14 +29,11 @@ describe("home page", () => {
     }
   });
 
-  it("has no sign-advance animation and drops colour transitions for reduced motion", () => {
+  it("has no sign-advance animation and leaves transitions to the global control rule", () => {
     const { container } = render(<Home />);
     expect(container.querySelector(".sign-advance")).toBeNull();
-    const animated = container.querySelectorAll("[class*='transition-']");
-    expect(animated.length).toBe(3); // the three rows
-    for (const el of animated) {
-      expect(el.className.split(" ")).toContain("motion-reduce:transition-none");
-    }
+    // globals.css fades links and buttons and turns that off for reduced motion; no per-element override.
+    expect(container.querySelectorAll("[class*='transition']").length).toBe(0);
   });
 
   it("hides the pictograms from screen readers", () => {

@@ -22,7 +22,7 @@ export default function NotFound() {
         <div className="mt-6">
           <Link
             href="/"
-            className="on-graphite flex min-h-16 w-full items-center justify-between gap-4 rounded-[10px] bg-graphite px-6 py-3 text-[21px] leading-tight font-extrabold text-panel transition-colors duration-150 hover:bg-graphite-hover active:translate-y-px motion-reduce:transition-none"
+            className="flex min-h-16 w-full items-center justify-between gap-4 rounded-[10px] bg-graphite px-6 py-3 text-[21px] leading-tight font-extrabold text-panel hover:bg-graphite-hover active:translate-y-px"
           >
             Go to the home page
             <Pictogram name="arrow" size={28} className="shrink-0 text-sign" />

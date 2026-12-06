@@ -160,8 +160,8 @@ The signature move is that the sign advances gate to gate: on each step the yell
 A signage palette: one loud field colour, one dark ink, a quiet ground, and two state lights.
 
 ### Primary
-- **Signal Yellow** (sign): the sign band behind the current gate, the current gate's tile in the list, the numeral in number tiles, the arrow inside the primary button, the text selection colour, the browser theme colour and the focus ring on graphite. Always paired with graphite, never with white text.
-- **Terminal Graphite** (graphite): text, sign panels, number and pictogram tiles, the primary button, the head rule and the 2px structural rules, the terminus sign band (graphite with yellow text), and the default focus ring. **Graphite Lift** (graphite-hover) is its hover state only.
+- **Signal Yellow** (sign): the sign band behind the current gate, the current gate's tile in the list, the numeral in number tiles, the arrow inside the primary button, the text selection colour, the browser theme colour and the focus ring for controls sitting on a graphite ground. Always paired with graphite, never with white text.
+- **Terminal Graphite** (graphite): text, sign panels, number and pictogram tiles, the primary button, the head rule and the 2px structural rules, the terminus sign band (graphite with yellow text), and the default focus ring (including around a graphite button on the floor or a panel). **Graphite Lift** (graphite-hover) is its hover state only.
 
 ### Tertiary
 - **Lane Green** (clear): a cleared gate tile and a granted permission, with white pictogram on top.
@@ -200,6 +200,8 @@ A signage palette: one loud field colour, one dark ink, a quiet ground, and two 
 ### Named Rules
 **The Tabular Count Rule.** Every gate number, duration and "x of y" count uses tabular numerals, so numbers hold their column as they change.
 
+**The Slashed Zero Rule.** Atkinson Hyperlegible Next slashes its zero by design, to keep 0 and O apart, and has no plain-zero alternate (its only features are ccmp, frac, locl, pnum and tnum), so running text keeps the slashed zero. Never add a second face for digits.
+
 **The Sign Copy Rule.** Sign-band text is a short name ("Camera & motion", "Follow the shape"), never a sentence. Sentences live in body text below the band.
 
 ## Layout
@@ -229,7 +231,8 @@ Small, firm radii that read as enamel sign tiles: 6px for number and gate tiles,
 Heavy and unmistakable, like a gate door.
 - **Shape:** 10px corners, full width.
 - **Primary:** graphite fill, white 21px extra-bold label left, yellow arrow pictogram right, at least 64px tall (grows for a two-line label), 24px side padding. Hover lifts to Graphite Lift over 150ms; press nudges 1px down; busy state dims to 70% with a wait cursor and `aria-busy`.
-- **Focus:** 3px ring offset 3px, graphite on light grounds and yellow on graphite.
+- **Focus:** 3px ring offset 3px. The offset puts the ring on the ground behind the control, so it takes that ground's colour rule: graphite on the floor or a panel (also around a graphite button), yellow only for controls sitting on a graphite ground (band, panel).
+- **Motion:** hover and focus colour changes on buttons and links fade over 150ms; under reduced motion they are instant.
 - **Secondary:** floor fill with a 2px graphite border, 18px semibold label, at least 56px tall; hover fills white. Used only under a primary, as the "continue without" path.
 
 ### Sign Band (signature)
