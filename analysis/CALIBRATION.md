@@ -23,6 +23,10 @@ How the human column is computed: `score_sessions.py`, low risk, pursuit and Mir
 
 **What would fix it (team decision, needs a new pursuit feature, so a contract change):** a feature that sees *how* the cursor follows, not how late. Candidates: the share of time on target (also closes the early-stop weakness), or the jerk/smoothness of the cursor path. Check on phone sessions and on bots in a phone-size viewport first.
 
+## Pursuit: still time (guard in `pursuit.js`)
+
+Browsers send no pointer events while the cursor rests, so a gap counts as still time, and so does the time after the last sample until the target ends. On the 11 desktop sessions: longest still stretch (within 1% of the path range) 150–817 ms; first pointer sample 186–818 ms after the target starts. `pursuit.js` now returns every feature as null when the cursor is still for more than 1.5 s or starts more than 2.5 s late, so the server counts the test as skipped (fallback floor). This closes the "freeze the cursor before the end" result (60–90 % in `attacks/ATTACK_MATRIX.md`): before, features were computed only on the stretch the pointer moved. Not closed: a cursor that stops following but keeps wiggling. A distance-from-target rule does not fit these data yet (desktop humans are more than 20 % of the path range from the target for up to 2 s), so it needs phone sessions first.
+
 ## Mirror Hand (main, after #47 and #55)
 
 | Person | `learning_rate` | `aftereffect` |

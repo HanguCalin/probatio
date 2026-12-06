@@ -57,6 +57,8 @@ The frame-differencing solver finds the shape in 0.34 ms per frame, inside the s
 
 **Weakness found (measured):** stopping early raises the score. A bot that follows to the end scores 35% every time; frozen for the last few seconds it scored 60% and 77% (and the first bot version, which stopped early by accident, 90% twice). The gap between the still cursor and the moving shape pushes `err_var` and `overshoot` into the human range. Deliberately sloppy tracking is a strategy. Proposal for the scoring owner: also require the cursor to be on target for a minimum share of the test (or count a long still stretch as missing data), checked against real human captures first.
 
+**Fixed in `pursuit.js` (still-cursor guard):** a cursor still for more than 1.5 s (no events, or events from the same spot) now makes every pursuit feature null: the test counts as skipped, so these runs get the fallback floor instead of a 60–90 % pursuit score. Real humans: still at most 0.82 s, none affected. Still open: a bot that stops following but keeps wiggling a few pixels gets past it (reviewer's check: `err_var` 0.999); see `analysis/CALIBRATION.md`.
+
 **What holds the line is the design rule:** a skipped test routes to the fallback floor (passkey + lower limit), so even the 90% runs never reach `pass`. Next: try Mirror Hand (naive and fake-learner strategies) and the `/bank` form.
 
 ## Other layers

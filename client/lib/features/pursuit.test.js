@@ -141,3 +141,50 @@ describe('separating humans from bots (synthetic)', () => {
     expect(median(smooth.map(f => f.err_var))).toBeLessThan(median(human.map(f => f.err_var)));
   });
 });
+
+describe('a trace that stops following counts as missing (fallback floor, not a pass)', () => {
+  const NULLS = { lag_ms: null, overshoot: null, corrections: null, err_var: null };
+  const setup = (seed = 3) => {
+    const path = makeTargetPath(seed);
+    return { target: sampleTarget(path), pointer: humanPursuit(path, seed * 7 + 3) };
+  };
+
+  it('a full human trace still gets numbers, with a short still stretch', () => {
+    for (const seed of SEEDS) {
+      const { target, pointer } = setup(seed);
+      const f = extractPursuitFeatures({ target, pointer }, { diagnostics: true });
+      expect(f.lag_ms).not.toBeNull();
+      expect(f.longest_still_ms).toBeLessThan(1500);
+    }
+  });
+
+  it('pointer events stop 2 s before the target ends → all null', () => {
+    const { target, pointer } = setup();
+    const end = target[target.length - 1].t;
+    const f = extractPursuitFeatures({ target, pointer: pointer.filter(s => s.t < end - 2000) }, { diagnostics: true });
+    for (const k of Object.keys(NULLS)) expect(f[k]).toBeNull();
+    expect(f.longest_still_ms).toBeGreaterThanOrEqual(2000);
+  });
+
+  it('the cursor parks for 2 s mid-test (events keep coming from the same spot) → all null', () => {
+    const { target, pointer } = setup();
+    const parked = pointer.map(s => (s.t >= 4000 && s.t < 6000 ? { ...s, ...pointer.find(p => p.t >= 4000), t: s.t } : s));
+    expect(extractPursuitFeatures({ target, pointer: parked })).toEqual(NULLS);
+  });
+
+  it('the pointer starts 3 s after the target → all null; 0.8 s late is fine', () => {
+    const { target, pointer } = setup();
+    expect(extractPursuitFeatures({ target, pointer: pointer.filter(s => s.t >= 3000) })).toEqual(NULLS);
+    expect(extractPursuitFeatures({ target, pointer: pointer.filter(s => s.t >= 800) }).lag_ms).not.toBeNull();
+  });
+
+  it('sitting still after the target ends (end message in flight) does not count', () => {
+    const { target, pointer } = setup();
+    const end = target[target.length - 1].t;
+    const last = pointer.filter(s => s.t <= end).at(-1);
+    const after = [...pointer.filter(s => s.t <= end), { ...last, t: end + 2500 }, { t: end + 3000, x: last.x + 100, y: last.y + 100 }];
+    const f = extractPursuitFeatures({ target, pointer: after }, { diagnostics: true });
+    expect(f.lag_ms).not.toBeNull();
+    expect(f.longest_still_ms).toBeLessThan(1500);
+  });
+});

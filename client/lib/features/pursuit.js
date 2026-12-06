@@ -24,8 +24,20 @@
  *                     drives it towards -0.5; real hand movement is smooth (positive).
  *   corrections_per_s corrections divided by trace duration.
  *   samples, duration_ms
+ *   longest_still_ms  longest stretch in which the pointer stayed within 1% of the path range,
+ *                     from the first pointer sample to the end of the target (a pointer that stops
+ *                     sending events counts as still until the target ends).
  *
- * Any feature that cannot be computed (too little data) is null.
+ * Any feature that cannot be computed (too little data) is null. A trace that stops following counts
+ * as too little data: when the pointer starts more than MAX_LEAD_MS after the target, or stays still
+ * for more than MAX_STILL_MS, every feature is null, so the server treats the test as skipped
+ * (fallback floor, never a pass). Without this, features were computed only on the stretch the
+ * pointer moved, and a bot that froze the cursor for the last seconds scored as human
+ * (attacks/ATTACK_MATRIX.md, "stopping early raises the score"). Real desktop captures: still at
+ * most 0.82 s, start lead at most 0.82 s (11 desktop sessions, analysis/CALIBRATION.md "Pursuit: still
+ * time"). Limit: this catches a cursor that stops, not one that stops following but keeps wiggling a few
+ * pixels; a "distance from the target" rule needs phone captures first (humans are > 20% of the path
+ * range away for up to 2 s on desktop).
  */
 
 const STEP_MS = 10;            // resampling grid
@@ -38,6 +50,9 @@ const TURN_WINDOW_MS = 500;    // look for the pointer's extremum up to lag + 50
 const PEAK_PROMINENCE = 1.25;  // a speed peak counts if it is 25% above the minima on both sides
 const PEAK_MIN_FRACTION = 0.05;
 const ERR_FLOOR_FRACTION = 0.02; // error below 2% of the path range counts as "on target"
+const STILL_FRACTION = 0.01;   // moving less than 1% of the path range counts as still
+const MAX_STILL_MS = 1500;     // humans: ≤ 0.82 s still in 11 desktop sessions
+const MAX_LEAD_MS = 2500;      // humans: first pointer sample ≤ 0.82 s after the target starts
 
 /** @returns {{ lag_ms: number|null, overshoot: number|null, corrections: number|null, err_var: number|null }} */
 export function extractPursuitFeatures(input, options = {}) {
@@ -47,9 +62,13 @@ export function extractPursuitFeatures(input, options = {}) {
   const empty = { lag_ms: null, overshoot: null, corrections: null, err_var: null };
   if (pointer.length < 10 || target.length < 10) return withDiagnostics(empty, options, pointer, null);
 
+  const still = longestStillMs(pointer, target);
+  const stopped = pointer[0].t - target[0].t > MAX_LEAD_MS || still > MAX_STILL_MS;
+  if (stopped) return withDiagnostics(empty, options, pointer, null, still);
+
   const t0 = Math.max(pointer[0].t, target[0].t);
   const t1 = Math.min(pointer[pointer.length - 1].t, target[target.length - 1].t);
-  if (t1 - t0 < MIN_DURATION_MS) return withDiagnostics(empty, options, pointer, null);
+  if (t1 - t0 < MIN_DURATION_MS) return withDiagnostics(empty, options, pointer, null, still);
 
   const P = resample(pointer, t0, t1, STEP_MS);
   const T = resample(target, t0, t1, STEP_MS);
@@ -67,12 +86,40 @@ export function extractPursuitFeatures(input, options = {}) {
     corrections,
     err_var: err_var === null ? null : round(err_var, 3)
   };
-  return withDiagnostics(features, options, pointer, t1 - t0);
+  return withDiagnostics(features, options, pointer, t1 - t0, still);
 }
 
 /* ------------------------------------------------------------------------- */
 
-function withDiagnostics(features, options, pointer, durationMs) {
+/**
+ * Longest time the pointer stayed within STILL_FRACTION of the path range, from its first sample to
+ * the target's end. Browsers send no events while the pointer rests, so a gap between samples is
+ * still time, and so is the time after the last sample until the target ends.
+ */
+function longestStillMs(pointer, target) {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const s of target) {
+    if (s.x < minX) minX = s.x;
+    if (s.x > maxX) maxX = s.x;
+    if (s.y < minY) minY = s.y;
+    if (s.y > maxY) maxY = s.y;
+  }
+  const radius = STILL_FRACTION * Math.max(maxX - minX, maxY - minY);
+  const end = target[target.length - 1].t;
+  let anchor = pointer[0];
+  let best = 0;
+  for (let i = 1; i < pointer.length; i++) {
+    const s = pointer[i];
+    if (s.t > end) break;
+    if (Math.hypot(s.x - anchor.x, s.y - anchor.y) > radius) {
+      best = Math.max(best, s.t - anchor.t);
+      anchor = s;
+    }
+  }
+  return Math.max(best, end - anchor.t);
+}
+
+function withDiagnostics(features, options, pointer, durationMs, stillMs = null) {
   if (!options.diagnostics) return features;
   const rho = jitterRho(pointer);
   return {
@@ -81,7 +128,8 @@ function withDiagnostics(features, options, pointer, durationMs) {
     corrections_per_s:
       features.corrections === null || !durationMs ? null : round(features.corrections / (durationMs / 1000), 2),
     samples: pointer.length,
-    duration_ms: durationMs === null ? null : Math.round(durationMs)
+    duration_ms: durationMs === null ? null : Math.round(durationMs),
+    longest_still_ms: stillMs === null ? null : Math.round(stillMs)
   };
 }
 
