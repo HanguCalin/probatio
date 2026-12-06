@@ -141,6 +141,16 @@ def test_wrong_types_count_as_skipped():
     assert is_complete("hand_over_face", HUMAN["hand_over_face"])
 
 
+def test_untraceable_mirror_hand_null_learning_rate_is_skipped_not_escalated():
+    # The client sends learning_rate: null when a Mirror Hand window can't be traced.
+    untraced = {**HUMAN["mirror_hand"], "learning_rate": None}
+    assert not is_complete("mirror_hand", untraced)
+    out = run({**HUMAN, "mirror_hand": untraced}, HUMAN_PASSIVE)
+    assert out.decision == "step_up"
+    assert "mirror_hand" not in [s.source for s in out.signals]
+    assert any(r.startswith("Tests not completed (Mirror Hand)") for r in out.reasons)
+
+
 def test_floor_reason_shows_the_passkey_was_done():
     out = run({}, HUMAN_PASSIVE, passkey_signed_in=True)
     assert out.decision == "step_up"
