@@ -9,9 +9,9 @@ import { passkeysSupported, runPasskey, saveCredential, savedCredential } from "
 type Outcome = "idle" | "signed_in" | "cancelled" | "update_error" | "saved" | "save_error";
 
 export const primary =
-  "on-graphite flex min-h-16 w-full items-center justify-between gap-4 rounded-[10px] bg-graphite px-6 py-3 text-left text-[21px] leading-tight font-extrabold text-panel transition-colors duration-150 hover:bg-graphite-hover active:translate-y-px disabled:cursor-wait disabled:opacity-70";
+  "flex min-h-16 w-full items-center justify-between gap-4 rounded-[10px] bg-graphite px-6 py-3 text-left text-[21px] leading-tight font-extrabold text-panel hover:bg-graphite-hover active:translate-y-px disabled:cursor-wait disabled:opacity-70";
 export const secondary =
-  "min-h-14 w-full rounded-[10px] border-2 border-graphite bg-floor px-6 py-2.5 text-[18px] leading-tight font-semibold transition-colors duration-150 hover:bg-panel disabled:cursor-wait disabled:opacity-70";
+  "min-h-14 w-full rounded-[10px] border-2 border-graphite bg-floor px-6 py-2.5 text-[18px] leading-tight font-semibold hover:bg-panel disabled:cursor-wait disabled:opacity-70";
 
 const MESSAGES: Partial<Record<Outcome, string>> = {
   cancelled: "The passkey didn't go through. Try again, or if this device has no passkey for this site yet, save one now: it confirms your next check.",

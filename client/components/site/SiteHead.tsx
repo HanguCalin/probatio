@@ -18,7 +18,7 @@ export function HeadRule(
     <header className="border-b-2 border-graphite">
       <div className="mx-auto flex w-full max-w-xl items-center justify-between gap-4 px-5 py-3.5 lg:max-w-3xl">
         {home ? (
-          <Link href="/" className="-my-2.5 py-2.5 text-[17px] font-extrabold no-underline hover:underline">
+          <Link href="/" className="-my-2.5 py-2.5 text-[17px] font-extrabold underline decoration-transparent hover:decoration-current">
             Probatio
           </Link>
         ) : (

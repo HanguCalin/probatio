@@ -28,7 +28,7 @@ export default function Home() {
               <li key={p.href} className="border-b border-rule">
                 <Link
                   href={p.href}
-                  className="-mx-3 grid min-h-16 grid-cols-[1fr_auto] items-center gap-4 px-3 py-3 transition-colors duration-150 hover:bg-panel focus-visible:outline-offset-[-3px] motion-reduce:transition-none"
+                  className="-mx-3 grid min-h-16 grid-cols-[1fr_auto] items-center gap-4 px-3 py-3 hover:bg-panel focus-visible:outline-offset-[-3px]"
                 >
                   <span>
                     <span className="block text-[21px] leading-tight font-extrabold">{p.name}</span>
