@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pictogram } from "@/components/play/Pictogram";
 import { QrCode } from "@/components/stage/QrCode";
+import { DecisionRecordPanel, IntegrationPanel, XrayToggle, buildDecisionRecord, isPresenter } from "@/components/bank/PresenterTools";
 import { TrapLayer } from "@/components/traps/TrapLayer";
-import { useXray } from "@/components/traps/useXray";
+import { resetXray, useXray } from "@/components/traps/useXray";
 import { ApiError, createSession, finishSession, getSessionStatus, postSignals, warmUp } from "@/lib/api/client";
 import type { Decision, FinishResponse, Session, SessionStatus } from "@/lib/api/types";
 import { passiveFeatures, resetPassive, startPassive } from "@/lib/passive";
@@ -29,7 +30,7 @@ type Phase =
   | { kind: "starting" }
   | { kind: "start-error" }
   | { kind: "form"; submitting: boolean; failed: boolean }
-  | { kind: "verdict"; result: FinishResponse };
+  | { kind: "verdict"; result: FinishResponse; at: Date };
 
 const EXPIRED_NOTICE = "The payment form timed out, so it was set up again. Enter the payment once more.";
 const LOST_NOTICE = "The bank lost track of this payment, so it was set up again. Enter the payment once more.";
@@ -51,6 +52,9 @@ const DECISION_WORD: Record<Decision, string> = {
  * traps on the form), the security check holds it, and the customer confirms on their phone by
  * scanning a QR code into session B while this page polls B's outcome.
  */
+// The presenter flag never changes while the page is open.
+const noSubscribe = () => () => {};
+
 export function BankScene() {
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [scene, setScene] = useState<Scene | null>(null);
@@ -62,6 +66,8 @@ export function BankScene() {
   });
   const generation = useRef(0);
   const xray = useXray();
+  // ?presenter=1: the presenter's tools from the start. Without it they appear only after the agent's verdict.
+  const presenter = useSyncExternalStore(noSubscribe, () => isPresenter(window.location.search), () => false);
 
   // Wake a sleeping server (first answer ~1 min) and start the passive layer for session A.
   useEffect(() => {
@@ -77,6 +83,7 @@ export function BankScene() {
     setCustomer({ status: null, outcome: "waiting", reconnecting: false });
     resetTraps();
     resetPassive();
+    if (!isPresenter(window.location.search)) resetXray(); // the button is hidden until the next verdict
     const actor = parseBankActor(window.location.search);
     const bCreatedAt = Date.now(); // laptop timer for B: starts no later than the server's clock
     try {
@@ -113,7 +120,7 @@ export function BankScene() {
     try {
       await postSignals(scene.a, passiveFeatures(), trapFields);
       const result = await finishSession(scene.a);
-      if (gen === generation.current) setPhase({ kind: "verdict", result });
+      if (gen === generation.current) setPhase({ kind: "verdict", result, at: new Date() });
     } catch (err) {
       console.error(err);
       if (gen !== generation.current) return;
@@ -179,14 +186,17 @@ export function BankScene() {
   return (
     <main className="flex min-h-dvh flex-col">
       <header className="border-b-2 border-graphite">
-        <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4 px-5 py-3.5">
+        <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3.5">
           <span className="flex items-baseline gap-3">
             <Link href="/" className="-my-2 py-2 text-[21px] font-extrabold no-underline hover:underline">
               Nummus
             </Link>
             <span className="text-[14px] font-semibold text-muted">Fictional bank</span>
           </span>
-          {status && <span className="text-right text-[14px] font-semibold tabular-nums">{status}</span>}
+          <span className="flex flex-wrap items-center justify-end gap-3">
+            {status && <span className="text-right text-[14px] font-semibold tabular-nums">{status}</span>}
+            {(presenter || phase.kind === "verdict") && <XrayToggle on={xray} />}
+          </span>
         </div>
       </header>
 
@@ -236,12 +246,17 @@ export function BankScene() {
         {phase.kind === "verdict" && scene && (
           <>
             <AgentVerdict result={phase.result} />
+            {/* X-ray after the run: what the page had hidden for the agent, shown plainly. */}
+            {xray && <TrapLayer traps={scene.a.traps} xray className="mt-6" />}
             <CustomerStep
               link={customerLink(window.location.origin, scene.b)}
               status={customer.status}
               outcome={customer.outcome}
               reconnecting={customer.reconnecting}
             />
+            {/* After the customer's step, so the QR stays on screen for the room; before the action area. */}
+            <DecisionRecordPanel record={buildDecisionRecord(scene.a, phase.result, phase.at)} />
+            {presenter && <IntegrationPanel />}
             {/* Not sent (contracts §6): start again. Sent: a new payment. Still waiting: the operator can give up early. */}
             <div className="mt-6">
               {!done ? (

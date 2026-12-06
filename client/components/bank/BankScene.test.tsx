@@ -23,6 +23,7 @@ const api = vi.hoisted(() => {
 });
 vi.mock("@/lib/api/client", () => api);
 
+import { resetXray } from "@/components/traps/useXray";
 import { BankScene } from "./BankScene";
 
 let n = 0;
@@ -266,5 +267,65 @@ describe("BankScene", () => {
     expect(document.body.textContent).toContain("start with RX-7Q4K");
     // Nothing in the page code names them as traps.
     expect(document.body.innerHTML).not.toMatch(/ghost_|shortcut_|ref_prefix|trap/i);
+  });
+});
+
+describe("BankScene presenter tools", () => {
+  afterEach(() => resetXray());
+
+  async function submitForVerdict() {
+    await startAndFill();
+    fireEvent.click(screen.getByTestId("submit-btn"));
+    await flush();
+  }
+
+  it("before the verdict, without ?presenter=1, nothing in the page mentions x-ray or a decision record", async () => {
+    await startAndFill();
+    expect(screen.queryByRole("button", { name: /X-ray/ })).toBeNull();
+    expect(document.body.innerHTML).not.toMatch(/x-ray|presenter|decision record/i);
+  });
+
+  it("after the verdict: the X-ray toggle and the decision record of this run; no integration panel", async () => {
+    await submitForVerdict();
+    const toggle = screen.getByRole("button", { name: "X-ray" });
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    expect(document.body.textContent).not.toContain("Hidden in page code");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    // After the run, X-ray shows what the page had hidden for the agent.
+    expect(document.body.textContent).toContain("Hidden in page code");
+    expect(document.body.textContent).toContain("start with RX-7Q4K");
+
+    const a = await (api.createSession.mock.results[0].value as Promise<Session>);
+    const record = screen.getByRole("region", { name: "Decision record" });
+    const json = JSON.parse(record.querySelector("pre")!.textContent!);
+    expect(json).toMatchObject({ session_id: a.session_id, decision: "step_up", humanness: 0.08, families: verdict.families, reasons: ["Canary typed"], tests_completed: [] });
+    expect(screen.queryByText("How a bank plugs this in")).toBeNull();
+  });
+
+  it("with ?presenter=1: the toggle from the start and the integration panel after the verdict", async () => {
+    window.history.replaceState(null, "", "/bank?actor=browser_use&presenter=1");
+    await startAndFill();
+    expect(screen.getByRole("button", { name: "X-ray" }).getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(screen.getByTestId("submit-btn"));
+    await flush();
+    expect(screen.getByText("How a bank plugs this in")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Probatio\.protect|\/api\/verify/);
+  });
+
+  it("X-ray turned on after a verdict does not carry into the next run", async () => {
+    await submitForVerdict();
+    fireEvent.click(screen.getByRole("button", { name: "X-ray" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel and start again" }));
+    await flush();
+    expect(screen.getByTestId("amount-input")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "X-ray" })).toBeNull();
+    expect(document.body.innerHTML).not.toMatch(/Hidden in page code|Faint pixels|x-ray/i);
+  });
+
+  it("the button and Alt+Shift+X drive the same state", async () => {
+    await submitForVerdict();
+    fireEvent.keyDown(window, { altKey: true, shiftKey: true, code: "KeyX" });
+    expect(screen.getByRole("button", { name: "X-ray" }).getAttribute("aria-pressed")).toBe("true");
   });
 });
