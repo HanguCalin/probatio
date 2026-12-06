@@ -5,6 +5,13 @@ import { getLeaderboard, getStage, warmUp } from "@/lib/api/client";
 import type { LeaderboardEntry, StageSession } from "@/lib/api/types";
 
 export const STAGE_POLL_MS = 3000;
+/** Newest finished runs asked of GET /stage (contracts §1 default). A full page means older runs exist. */
+export const STAGE_LIMIT = 200;
+/**
+ * Top rows asked of GET /leaderboard (the server's maximum). The stage drops rows with no actor
+ * (labelledEntries), so it asks for more than it shows to keep the board full.
+ */
+export const LEADERBOARD_LIMIT = 100;
 
 export type StageData = { sessions: StageSession[]; leaderboard: LeaderboardEntry[] };
 
@@ -27,7 +34,7 @@ export function useStageData(intervalMs = STAGE_POLL_MS): { data: StageData | nu
       if (document.hidden || inFlight) return;
       inFlight = true;
       try {
-        const [stage, leaderboard] = await Promise.all([getStage(200), getLeaderboard(20)]);
+        const [stage, leaderboard] = await Promise.all([getStage(STAGE_LIMIT), getLeaderboard(LEADERBOARD_LIMIT)]);
         if (!alive) return;
         setData({
           sessions: Array.isArray(stage?.sessions) ? stage.sessions : [],
