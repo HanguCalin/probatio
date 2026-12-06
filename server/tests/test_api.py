@@ -227,6 +227,14 @@ def test_empty_features_route_to_fallback(client):
     assert out["decision"] == "step_up"
 
 
+def test_null_feature_value_is_accepted_and_routes_to_fallback(client):
+    # Untraceable Mirror Hand window: the client posts learning_rate: null (JSON null, not a 422).
+    untraced = {**HUMAN["mirror_hand"], "learning_rate": None}
+    out = play(client, new_session(client), {**HUMAN, "mirror_hand": untraced}, HUMAN_PASSIVE)
+    assert out["decision"] == "step_up"
+    assert any(r.startswith("Tests not completed (Mirror Hand)") for r in out["reasons"])
+
+
 def test_nan_and_infinity_rejected(client):
     # Raw JSON: browsers can't send NaN, but a hand-made client can, and Postgres jsonb would choke on it.
     s = new_session(client)
