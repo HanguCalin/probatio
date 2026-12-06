@@ -41,6 +41,8 @@ A test is one signal (its rules summed, clipped to ±2). Positive = looks human.
 
 The frame-differencing solver finds the shape in 0.34 ms per frame, inside the shape on 100% of frames: recognition protects nothing; only *how* the cursor follows does.
 
+**Update after PR #55 (lag range −200–500 ms on main):** the naive solver now scores **positive** on pursuit in every measured run (+0.6 to +1.6): its lag (18–121 ms) is the same as an anticipating person's, and `err_var` tracks lag, so nothing in pursuit catches it. It is still caught by the passive layer and by the tests it cannot do (fallback floor, never pass). The humanized bots are unchanged. Details and the per-run table: `analysis/CALIBRATION.md`.
+
 ## Real app: `/play` end to end (2026-12-06)
 
 `smart_bot.py --url http://localhost:3000/play?actor=smart_bot`: client (`npm run dev`) and server (in-memory store) from main at 31ecca1, low risk, laptop. The bot has no camera: the flow skips Hand Over Face, the bot skips Mirror Hand and plays pursuit with the in-page solver until the pursuit canvas goes away.
