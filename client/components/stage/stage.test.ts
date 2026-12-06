@@ -4,9 +4,11 @@ import {
   attackMatrix,
   cellState,
   formatPercent,
+  formatPts,
   humanFalsePositives,
   labelledEntries,
   latestPerActor,
+  liveSummary,
   rowsThatFit,
 } from "./aggregate";
 import {
@@ -217,5 +219,40 @@ describe("rowsThatFit", () => {
     expect(rowsThatFit(20, 2 + 56 * 5 - 1, 56)).toBe(4);
     expect(rowsThatFit(20, 30, 56)).toBe(1);
     expect(rowsThatFit(3, 2000, 56)).toBe(3);
+  });
+});
+
+describe("liveSummary", () => {
+  it("is empty with no runs", () => {
+    expect(liveSummary([])).toEqual({ humans: 0, humanPct: null, bots: 0, botPct: null, gapPts: null, botRuns: 0, botsStopped: 0 });
+  });
+
+  it("averages people and bots separately and the gap adds up from the shown percents", () => {
+    const s = liveSummary([
+      row("a", "human", "pass", {}, 0.93),
+      row("b", "human", "step_up", {}, 0.62),
+      row("c", "smart_bot", "step_up", {}, 0.35),
+      row("d", "browser_use", "escalate", {}, 0.12),
+      row("e", "replay", "pass", {}, 0.4),
+      row("f", null, "pass", {}, 0.99), // no actor: in neither average
+    ]);
+    expect(s.humanPct).toBe(78); // (93 + 62) / 2 = 77.5
+    expect(s.botPct).toBe(29); // (35 + 12 + 40) / 3
+    expect(s.gapPts).toBe(49);
+    expect(s).toMatchObject({ humans: 2, bots: 3, botRuns: 3, botsStopped: 2 });
+  });
+
+  it("has no gap with only one side, clamps humanness to 0–1 and skips non-numbers", () => {
+    const s = liveSummary([row("a", "human", "pass", {}, 1.4), row("b", "human", "pass", {}, Number.NaN)]);
+    expect(s).toMatchObject({ humans: 1, humanPct: 100, botPct: null, gapPts: null });
+    const bad = liveSummary([row("c", "smart_bot", "step_up", {}, Number.NaN)]);
+    expect(bad).toMatchObject({ bots: 0, botPct: null, botRuns: 1, botsStopped: 1 });
+  });
+
+  it("formats points with a sign", () => {
+    expect(formatPts(42)).toBe("+42 pts");
+    expect(formatPts(-5)).toBe("−5 pts");
+    expect(formatPts(0)).toBe("0 pts");
+    expect(formatPts(null)).toBe("–");
   });
 });

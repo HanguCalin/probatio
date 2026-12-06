@@ -11,9 +11,11 @@ import {
   attackMatrix,
   cellState,
   formatPercent,
+  formatPts,
   humanFalsePositives,
   labelledEntries,
   latestPerActor,
+  liveSummary,
   LEADERBOARD_CAP,
   rowsThatFit,
   type CellState,
@@ -63,7 +65,13 @@ export function StageView() {
     <main className="flex min-h-dvh flex-col 2xl:h-dvh">
       <header className="border-b-2 border-graphite">
         <div className="flex items-center justify-between gap-6 px-8 py-4 max-sm:flex-wrap max-sm:gap-x-4 max-sm:gap-y-1 max-sm:px-4 max-sm:py-3">
-          <Link href="/" className="text-[26px] font-extrabold max-sm:text-[22px]">Probatio</Link>
+          <span className="flex items-center gap-5">
+            <Link href="/" className="text-[26px] font-extrabold max-sm:text-[22px]">Probatio</Link>
+            {/* AGENTS.md §7: camera frames are processed in the browser; only computed test scores are sent. */}
+            <span className="hidden rounded-full border-2 border-graphite px-3 py-0.5 text-[18px] font-semibold whitespace-nowrap xl:inline">
+              Video never leaves your device · only test scores are sent
+            </span>
+          </span>
           <span className="flex items-center gap-4 text-[21px] font-semibold tabular-nums max-sm:text-[16px]" role="status">
             {data && reconnecting && <span className="text-muted">Reconnecting…</span>}
             <span>{status}</span>
@@ -76,7 +84,10 @@ export function StageView() {
           <span className="on-graphite grid size-18 place-items-center rounded-lg bg-graphite text-sign max-sm:size-14">
             <RadarPictogram />
           </span>
-          <h1 className="text-[48px] leading-[1.05] font-extrabold max-sm:text-[32px]">Humans vs bots</h1>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-10 gap-y-3">
+            <h1 className="text-[48px] leading-[1.05] font-extrabold max-sm:text-[32px]">Humans vs bots</h1>
+            <SummaryStrip sessions={sessions} loaded={!!data} />
+          </div>
           {/* Phones (below sm) hide the QR code, so the cue pointing at it goes too. */}
           <span className="flex items-center gap-4 text-[28px] font-extrabold max-sm:hidden">
             Scan to play
@@ -129,6 +140,37 @@ export function StageView() {
         </aside>
       </div>
     </main>
+  );
+}
+
+/**
+ * Live headline numbers in the sign band: average humanness of people vs bots, the gap between them, and
+ * how many bot runs were stopped (step-up or escalated, never `pass`). Every value comes from GET /stage.
+ * The four cells have a fixed width (the widest value, e.g. "12 of 15", fits), so nothing moves when data arrives.
+ */
+function SummaryStrip({ sessions, loaded }: { sessions: StageSession[]; loaded: boolean }) {
+  const sum = liveSummary(sessions);
+  const pct = (v: number | null) => (loaded && v !== null ? `${v}%` : "–");
+  const items: { label: string; value: string; dark?: boolean }[] = [
+    { label: "Humans avg", value: pct(sum.humanPct) },
+    { label: "Bots avg", value: pct(sum.botPct) },
+    { label: "Separation", value: loaded ? formatPts(sum.gapPts) : "–", dark: true },
+    { label: "Bots stopped", value: loaded && sum.botRuns > 0 ? `${sum.botsStopped} of ${sum.botRuns}` : "–" },
+  ];
+  return (
+    <dl className="flex flex-wrap items-stretch gap-3" aria-label="Live summary">
+      {items.map((it) => (
+        <div
+          key={it.label}
+          className={`flex w-[11rem] flex-col justify-center rounded-lg px-4 py-1.5 max-sm:w-[7.25rem] max-sm:px-3 ${
+            it.dark ? "on-graphite bg-graphite text-panel" : "border-2 border-graphite"
+          }`}
+        >
+          <dt className="text-[16px] leading-tight font-semibold max-sm:text-[14px]">{it.label}</dt>
+          <dd className={`text-[32px] leading-tight font-extrabold tabular-nums max-sm:text-[22px] ${it.dark ? "text-sign" : ""}`}>{it.value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 

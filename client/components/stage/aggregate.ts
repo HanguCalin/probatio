@@ -85,6 +85,50 @@ export function humanFalsePositives(sessions: readonly StageSession[]): FalsePos
   return { humans: humans.length, flagged, share: humans.length ? flagged / humans.length : null };
 }
 
+export type LiveSummary = {
+  /** Human sessions with a finite humanness. */
+  humans: number;
+  /** Mean humanness of those sessions as a whole percent, or null with none. */
+  humanPct: number | null;
+  /** Bot sessions (BOT_ACTORS) with a finite humanness. */
+  bots: number;
+  botPct: number | null;
+  /** humanPct − botPct in percentage points (from the rounded percents, so the shown numbers add up), or null. */
+  gapPts: number | null;
+  /** Bot sessions of any humanness whose decision is not `pass` (step-up or escalated). */
+  botRuns: number;
+  botsStopped: number;
+};
+
+const meanPct = (vals: number[]): number | null =>
+  vals.length ? Math.round((vals.reduce((a, b) => a + Math.min(1, Math.max(0, b)), 0) / vals.length) * 100) : null;
+
+/** The headline numbers for the stage: average humanness of people vs bots, and how many bot runs were stopped. */
+export function liveSummary(sessions: readonly StageSession[]): LiveSummary {
+  const isBot = (s: StageSession) => (BOT_ACTORS as readonly (Actor | null)[]).includes(s.actor);
+  const humanVals = sessions.filter((s) => s.actor === "human").map((s) => s.humanness).filter(Number.isFinite);
+  const botRows = sessions.filter(isBot);
+  const botVals = botRows.map((s) => s.humanness).filter(Number.isFinite);
+  const humanPct = meanPct(humanVals);
+  const botPct = meanPct(botVals);
+  return {
+    humans: humanVals.length,
+    humanPct,
+    bots: botVals.length,
+    botPct,
+    gapPts: humanPct !== null && botPct !== null ? humanPct - botPct : null,
+    botRuns: botRows.length,
+    botsStopped: botRows.filter((s) => s.decision !== "pass").length,
+  };
+}
+
+/** 42 → "+42 pts", −5 → "−5 pts" (typographic minus), null → "–". */
+export function formatPts(v: number | null): string {
+  if (v === null || !Number.isFinite(v)) return "–";
+  const sign = v > 0 ? "+" : v < 0 ? "−" : "";
+  return `${sign}${Math.abs(v)} pts`;
+}
+
 /** 0–1 → "91%"; anything else → "–". */
 export function formatPercent(v: number | null | undefined): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return "–";

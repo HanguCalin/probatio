@@ -37,6 +37,56 @@ describe("StageView", () => {
     expect(screen.getByRole("img", { name: /QR code: .*\/play$/ })).toBeTruthy();
   });
 
+  it("shows the live summary: averages, the gap and how many bot runs were stopped", async () => {
+    const fam = { motor: 0, physical: 0, behaviour: 0, env: 0, trap: 0 };
+    api.getStage.mockResolvedValue({
+      sessions: [
+        { nickname: "Ana", actor: "human", humanness: 0.9, decision: "pass", families: fam },
+        { nickname: "B1", actor: "smart_bot", humanness: 0.35, decision: "step_up", families: fam },
+        { nickname: "B2", actor: "browser_use", humanness: 0.15, decision: "escalate", families: fam },
+      ],
+    });
+    api.getLeaderboard.mockResolvedValue([]);
+    render(<StageView />);
+    await flush();
+    const strip = screen.getByLabelText("Live summary");
+    expect(strip.textContent).toContain("Humans avg90%");
+    expect(strip.textContent).toContain("Bots avg25%");
+    expect(strip.textContent).toContain("Separation+65 pts");
+    expect(strip.textContent).toContain("Bots stopped2 of 2");
+    expect(screen.getByText(/Video never leaves your device/)).toBeTruthy();
+  });
+
+  it("shows dashes in the summary before any run", async () => {
+    api.getStage.mockResolvedValue({ sessions: [] });
+    api.getLeaderboard.mockResolvedValue([]);
+    render(<StageView />);
+    await flush();
+    expect(screen.getByLabelText("Live summary").textContent).toBe("Humans avg–Bots avg–Separation–Bots stopped–");
+  });
+
+  it("shows dashes in the summary while the first poll is still pending", async () => {
+    api.getStage.mockReturnValue(new Promise(() => {}));
+    api.getLeaderboard.mockReturnValue(new Promise(() => {}));
+    render(<StageView />);
+    await flush();
+    expect(screen.getByLabelText("Live summary").textContent).toBe("Humans avg–Bots avg–Separation–Bots stopped–");
+  });
+
+  it("shows bots only with no gap, and a negative gap with a minus sign", async () => {
+    const fam = { motor: 0, physical: 0, behaviour: 0, env: 0, trap: 0 };
+    const bot = { nickname: "B1", actor: "smart_bot", humanness: 0.9, decision: "pass", families: fam };
+    api.getStage.mockResolvedValue({ sessions: [bot] });
+    api.getLeaderboard.mockResolvedValue([]);
+    render(<StageView />);
+    await flush();
+    expect(screen.getByLabelText("Live summary").textContent).toBe("Humans avg–Bots avg90%Separation–Bots stopped0 of 1");
+
+    api.getStage.mockResolvedValue({ sessions: [bot, { ...bot, nickname: "Ana", actor: "human", humanness: 0.6 }] });
+    await act(async () => vi.advanceTimersByTime(3000));
+    expect(screen.getByLabelText("Live summary").textContent).toContain("Separation−30 pts");
+  });
+
   it("polls every 3 s, keeps the last data on an error, and stops while the tab is hidden", async () => {
     const row = { nickname: "Subject-1", actor: "human", humanness: 0.9, decision: "pass", families: { motor: 1, physical: 0, behaviour: 0, env: 0, trap: 0 } };
     api.getStage.mockResolvedValue({ sessions: [row] });
