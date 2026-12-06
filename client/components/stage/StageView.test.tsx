@@ -63,6 +63,50 @@ describe("StageView", () => {
     expect(screen.queryByText("Reconnecting…")).toBeNull();
   });
 
+  it("counts the same runs on the status line and the leaderboard: rows with no actor are left out", async () => {
+    const run = (nickname: string, humanness: number) => ({
+      nickname, actor: "human", humanness, decision: "pass", families: { motor: 1, physical: 0, behaviour: 0, env: 0, trap: 0 },
+    });
+    // Live data shape: GET /leaderboard also lists decided sessions with no actor; GET /stage doesn't.
+    api.getStage.mockResolvedValue({ sessions: [run("Subject-27C3", 0.953), run("Subject-3905", 0.953)] });
+    api.getLeaderboard.mockResolvedValue([
+      { nickname: "Subject-3905", humanness: 0.953, actor: "human" },
+      { nickname: "Subject-2E67", humanness: 0.953, actor: null },
+      { nickname: "Subject-27C3", humanness: 0.953, actor: "human" },
+      { nickname: "Subject-0B20", humanness: 0.646, actor: null },
+    ]);
+    const { container } = render(<StageView />);
+    await flush();
+    expect(screen.getByText("Live · 2 finished runs")).toBeTruthy();
+    const board = container.querySelector("ol")!; // the leaderboard (the radars are a <ul>)
+    expect(board.querySelectorAll("li")).toHaveLength(2);
+    expect(board.textContent).not.toMatch(/2E67|0B20/);
+    expect(board.textContent?.match(/Human/g)).toHaveLength(2); // every row shown has its badge
+  });
+
+  it("says \"latest\" when GET /stage returns a full page, so the count never claims a total", async () => {
+    const row = { nickname: "S", actor: "smart_bot", humanness: 0.2, decision: "step_up", families: { motor: 0, physical: 0, behaviour: 0, env: 0, trap: 0 } };
+    api.getStage.mockResolvedValue({ sessions: Array.from({ length: 200 }, () => row) });
+    api.getLeaderboard.mockResolvedValue([]);
+    render(<StageView />);
+    await flush();
+    expect(api.getStage).toHaveBeenCalledWith(200);
+    expect(api.getLeaderboard).toHaveBeenCalledWith(100); // LEADERBOARD_LIMIT: room for the rows labelledEntries drops
+    expect(screen.getByText("Live · latest 200 finished runs")).toBeTruthy();
+  });
+
+  it.each([
+    [199, "Live · 199 finished runs"],
+    [1, "Live · 1 finished run"],
+  ])("gives the plain count below a full page (%i runs)", async (n, status) => {
+    const row = { nickname: "S", actor: "smart_bot", humanness: 0.2, decision: "step_up", families: { motor: 0, physical: 0, behaviour: 0, env: 0, trap: 0 } };
+    api.getStage.mockResolvedValue({ sessions: Array.from({ length: n }, () => row) });
+    api.getLeaderboard.mockResolvedValue([]);
+    render(<StageView />);
+    await flush();
+    expect(screen.getByText(status)).toBeTruthy();
+  });
+
   it("stops polling when the page goes away", async () => {
     api.getStage.mockResolvedValue({ sessions: [] });
     api.getLeaderboard.mockResolvedValue([]);

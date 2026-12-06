@@ -1,5 +1,5 @@
 // /stage aggregation over GET /stage rows (contracts §1): pure functions, no DOM, no network.
-import { FAMILIES, type Actor, type Family, type StageSession } from "@/lib/api/types";
+import { FAMILIES, type Actor, type Family, type LeaderboardEntry, type StageSession } from "@/lib/api/types";
 
 export const BOT_ACTORS = ["browser_use", "smart_bot", "replay"] as const satisfies readonly Actor[];
 export type BotActor = (typeof BOT_ACTORS)[number];
@@ -24,6 +24,16 @@ export function latestPerActor(sessions: readonly StageSession[]): StageSession[
     if (s.actor && ACTOR_ORDER.includes(s.actor) && !first.has(s.actor)) first.set(s.actor, s);
   }
   return ACTOR_ORDER.flatMap((a) => first.get(a) ?? []);
+}
+
+/**
+ * Leaderboard rows with a known actor, in the server's order. Same rule as the rest of /stage: GET /stage
+ * lists only sessions that have an actor (contracts §1), while GET /leaderboard lists every decided session,
+ * including ones with no actor stored (outside calibration mode, or /bank opened without `?actor=`,
+ * contracts §7). Those are left out rather than shown without a badge or given a made-up one.
+ */
+export function labelledEntries(entries: readonly LeaderboardEntry[]): (LeaderboardEntry & { actor: Actor })[] {
+  return entries.filter((e): e is LeaderboardEntry & { actor: Actor } => !!e.actor && ACTOR_ORDER.includes(e.actor));
 }
 
 export type MatrixRow = {

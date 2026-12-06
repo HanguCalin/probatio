@@ -12,6 +12,7 @@ import {
   cellState,
   formatPercent,
   humanFalsePositives,
+  labelledEntries,
   latestPerActor,
   LEADERBOARD_CAP,
   rowsThatFit,
@@ -21,7 +22,7 @@ import {
 import { QrCode } from "./QrCode";
 import { Radar } from "./Radar";
 import { FAMILY_LABELS, formatScore } from "./radarGeometry";
-import { useStageData } from "./useStageData";
+import { STAGE_LIMIT, useStageData } from "./useStageData";
 
 /** A no-break space keeps an "empty" line one line tall (a plain space would collapse to zero height). */
 const NBSP = "\u00A0";
@@ -49,18 +50,21 @@ export function StageView() {
   const playUrl = origin ? `${origin}/play` : "";
   const matrix = attackMatrix(sessions);
 
+  // Counts the runs every panel draws from: finished sessions with an actor (GET /stage). A full page
+  // (STAGE_LIMIT) means older runs exist, so the count says "latest" instead of claiming a total.
+  const runs = sessions.length;
   const status = !data
     ? reconnecting
       ? "Can't reach the server · retrying"
       : "Loading…"
-    : `Live · ${sessions.length} finished ${sessions.length === 1 ? "run" : "runs"}`;
+    : `Live · ${runs >= STAGE_LIMIT ? `latest ${runs}` : runs} finished ${runs === 1 ? "run" : "runs"}`;
 
   return (
     <main className="flex min-h-dvh flex-col 2xl:h-dvh">
       <header className="border-b-2 border-graphite">
-        <div className="flex items-center justify-between gap-6 px-8 py-4">
-          <Link href="/" className="text-[26px] font-extrabold">Probatio</Link>
-          <span className="flex items-center gap-4 text-[21px] font-semibold tabular-nums" role="status">
+        <div className="flex items-center justify-between gap-6 px-8 py-4 max-sm:flex-wrap max-sm:gap-x-4 max-sm:gap-y-1 max-sm:px-4 max-sm:py-3">
+          <Link href="/" className="text-[26px] font-extrabold max-sm:text-[22px]">Probatio</Link>
+          <span className="flex items-center gap-4 text-[21px] font-semibold tabular-nums max-sm:text-[16px]" role="status">
             {data && reconnecting && <span className="text-muted">Reconnecting…</span>}
             <span>{status}</span>
           </span>
@@ -68,12 +72,13 @@ export function StageView() {
       </header>
 
       <section className="bg-sign text-graphite">
-        <div className="grid grid-cols-[auto_1fr_auto] items-center gap-6 px-8 py-4">
-          <span className="on-graphite grid size-18 place-items-center rounded-lg bg-graphite text-sign">
+        <div className="grid grid-cols-[auto_1fr_auto] items-center gap-6 px-8 py-4 max-sm:gap-4 max-sm:px-4">
+          <span className="on-graphite grid size-18 place-items-center rounded-lg bg-graphite text-sign max-sm:size-14">
             <RadarPictogram />
           </span>
-          <h1 className="text-[48px] leading-[1.05] font-extrabold">Humans vs bots</h1>
-          <span className="flex items-center gap-4 text-[28px] font-extrabold">
+          <h1 className="text-[48px] leading-[1.05] font-extrabold max-sm:text-[32px]">Humans vs bots</h1>
+          {/* Phones (below sm) hide the QR code, so the cue pointing at it goes too. */}
+          <span className="flex items-center gap-4 text-[28px] font-extrabold max-sm:hidden">
             Scan to play
             {/* Below xl the QR panel sits under the content, so the arrow points down. */}
             <Pictogram name="arrow" size={44} className="rotate-90 xl:rotate-0" />
@@ -86,7 +91,7 @@ export function StageView() {
           <Region title="Latest runs">
             <Reserve sizer={<Radars sessions={PLACEHOLDER_RUNS} />}>
               {data && sessions.length === 0 ? (
-                <p className="text-[26px]">No finished runs yet. Scan the code to be the first.</p>
+                <p className="text-[26px] max-sm:text-[18px]">No finished runs yet.<span className="max-sm:hidden"> Scan the code to be the first.</span></p>
               ) : (
                 <Radars sessions={sessions} />
               )}
@@ -100,21 +105,21 @@ export function StageView() {
         </div>
 
         <aside className="flex min-h-0 flex-col border-t-2 border-graphite xl:border-t-0 xl:border-l-2">
-          <div className="on-graphite bg-graphite px-8 py-5 text-panel">
+          <div className="on-graphite bg-graphite px-8 py-5 text-panel max-sm:px-4">
             <div className="flex items-center gap-6">
-              <div className="shrink-0 border-4 border-panel">
+              <div className="shrink-0 border-4 border-panel max-sm:hidden">
                 {playUrl ? <QrCode value={playUrl} size={188} label={`QR code: ${playUrl}`} /> : <div className="size-[188px] bg-panel" />}
               </div>
               <div className="min-w-0">
-                <p className="text-[32px] leading-tight font-extrabold text-sign">Are you human?</p>
-                <p className="mt-2 text-[21px] leading-snug">Scan with your phone camera and take the check.</p>
+                <p className="text-[32px] leading-tight font-extrabold text-sign max-sm:text-[24px]">Are you human?</p>
+                <p className="mt-2 text-[21px] leading-snug max-sm:hidden">Scan with your phone camera and take the check.</p>
               </div>
             </div>
             {/* Keeps its line before the origin is known (first render), so the panels below don't move. */}
-            <p className="mt-3 truncate text-[21px] font-semibold tabular-nums">{playUrl.replace(/^https?:\/\//, "") || NBSP}</p>
+            <p className="mt-3 truncate text-[21px] font-semibold tabular-nums max-sm:text-[16px]">{playUrl.replace(/^https?:\/\//, "") || NBSP}</p>
           </div>
           <Region title="Leaderboard" grow>
-            <Leaderboard entries={data?.leaderboard ?? []} loaded={!!data} />
+            <Leaderboard entries={labelledEntries(data?.leaderboard ?? [])} loaded={!!data} />
           </Region>
           <Region title="Human false positives" top>
             <Reserve sizer={<FalsePositivesLine fp={{ humans: 10, flagged: 10, share: 1 }} />}>
@@ -143,10 +148,10 @@ function Region({
 }) {
   const rule = grow ? "flex min-h-0 flex-1 flex-col overflow-hidden" : top ? "border-t-2 border-graphite" : "border-b-2 border-graphite";
   return (
-    <section className={`px-8 py-5 ${rule}`}>
+    <section className={`px-8 py-5 max-sm:px-4 max-sm:py-4 ${rule}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        <h2 className="text-[28px] font-extrabold">{title}</h2>
-        {note && <p className="text-[18px] text-muted">{note}</p>}
+        <h2 className="text-[28px] font-extrabold max-sm:text-[22px]">{title}</h2>
+        {note && <p className="text-[18px] text-muted max-sm:text-[15px]">{note}</p>}
       </div>
       <div className={grow ? "mt-4 min-h-0 flex-1" : "mt-4"}>{children}</div>
     </section>
@@ -195,12 +200,12 @@ function Radars({ sessions }: { sessions: StageSession[] }) {
       {latest.map((s) => (
         <li key={s.actor} className="on-graphite flex min-w-0 flex-col bg-graphite px-4 pt-3 pb-2 text-panel">
           <div className="flex items-baseline justify-between gap-3">
-            <span className={`text-[26px] font-extrabold ${s.actor === "human" ? "text-sign" : ""}`}>
+            <span className={`text-[26px] font-extrabold max-sm:text-[20px] ${s.actor === "human" ? "text-sign" : ""}`}>
               {ACTOR_LABELS[s.actor as Actor]}
             </span>
-            <span className="text-[36px] leading-none font-extrabold tabular-nums">{formatPercent(s.humanness)}</span>
+            <span className="text-[36px] leading-none font-extrabold tabular-nums max-sm:text-[28px]">{formatPercent(s.humanness)}</span>
           </div>
-          <div className="flex items-baseline justify-between gap-3 text-[18px]">
+          <div className="flex items-baseline justify-between gap-3 text-[18px] max-sm:text-[15px]">
             <span className="truncate">{s.nickname}</span>
             <span className="shrink-0 font-semibold">{DECISION_LABELS[s.decision] ?? s.decision}</span>
           </div>
@@ -233,63 +238,66 @@ const CELL_WORD: Record<CellState, string> = {
 };
 
 function AttackMatrix({ rows, loaded }: { rows: MatrixRow[]; loaded: boolean }) {
-  if (loaded && rows.every((r) => r.count === 0)) return <p className="text-[26px]">No bot runs yet.</p>;
+  if (loaded && rows.every((r) => r.count === 0)) return <p className="text-[26px] max-sm:text-[18px]">No bot runs yet.</p>;
   return (
-    <table className="w-full table-fixed border-collapse text-left">
-      <thead>
-        <tr className="border-b-2 border-graphite text-[18px] 2xl:text-[21px]">
-          <th scope="col" className="w-[9rem] py-2 pr-3 font-semibold 2xl:w-[13rem]">Bot</th>
-          {FAMILIES.map((f) => (
-            <th key={f} scope="col" className="px-2 py-2 font-semibold break-words">{FAMILY_LABELS[f]}</th>
-          ))}
-          <th scope="col" className="w-[4.5rem] py-2 pl-3 text-right font-semibold 2xl:w-[6rem]">Runs</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.actor} className="border-b border-rule">
-            <th scope="row" className="py-2 pr-3 text-[21px] font-extrabold 2xl:text-[26px]">{ACTOR_LABELS[r.actor]}</th>
-            {FAMILIES.map((f) => {
-              const mean = r.means[f];
-              const state = cellState(mean);
-              return (
-                <td key={f} className="p-1">
-                  {mean === null ? (
-                    // Same two-line box as a scored cell, so a row keeps its height when its scores arrive.
-                    <span className="flex flex-col px-3 py-1.5 text-muted">
-                      <span className="text-[28px] leading-tight">–</span>
-                      <span className="text-[16px] leading-tight">{NBSP}</span>
-                    </span>
-                  ) : (
-                    <span className={`flex flex-col px-3 py-1.5 ${CELL_CLASS[state]}`}>
-                      <span className="text-[28px] leading-tight font-extrabold tabular-nums">{formatScore(mean)}</span>
-                      <span className="text-[16px] leading-tight font-semibold">{CELL_WORD[state]}</span>
-                    </span>
-                  )}
-                </td>
-              );
-            })}
-            <td className="py-2 pl-3 text-right text-[28px] font-extrabold tabular-nums">{r.count}</td>
+    // Phones (below sm): the seven columns keep a readable width and the table scrolls sideways.
+    <div className="max-sm:overflow-x-auto">
+      <table className="w-full table-fixed border-collapse text-left max-sm:min-w-[36rem]">
+        <thead>
+          <tr className="border-b-2 border-graphite text-[18px] 2xl:text-[21px]">
+            <th scope="col" className="w-[9rem] py-2 pr-3 font-semibold 2xl:w-[13rem]">Bot</th>
+            {FAMILIES.map((f) => (
+              <th key={f} scope="col" className="px-2 py-2 font-semibold break-words">{FAMILY_LABELS[f]}</th>
+            ))}
+            <th scope="col" className="w-[4.5rem] py-2 pl-3 text-right font-semibold 2xl:w-[6rem]">Runs</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.actor} className="border-b border-rule">
+              <th scope="row" className="py-2 pr-3 text-[21px] font-extrabold 2xl:text-[26px]">{ACTOR_LABELS[r.actor]}</th>
+              {FAMILIES.map((f) => {
+                const mean = r.means[f];
+                const state = cellState(mean);
+                return (
+                  <td key={f} className="p-1">
+                    {mean === null ? (
+                      // Same two-line box as a scored cell, so a row keeps its height when its scores arrive.
+                      <span className="flex flex-col px-3 py-1.5 text-muted">
+                        <span className="text-[28px] leading-tight">–</span>
+                        <span className="text-[16px] leading-tight">{NBSP}</span>
+                      </span>
+                    ) : (
+                      <span className={`flex flex-col px-3 py-1.5 ${CELL_CLASS[state]}`}>
+                        <span className="text-[28px] leading-tight font-extrabold tabular-nums">{formatScore(mean)}</span>
+                        <span className="text-[16px] leading-tight font-semibold">{CELL_WORD[state]}</span>
+                      </span>
+                    )}
+                  </td>
+                );
+              })}
+              <td className="py-2 pl-3 text-right text-[28px] font-extrabold tabular-nums">{r.count}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
 function FalsePositives({ sessions }: { sessions: StageSession[] }) {
   const fp = humanFalsePositives(sessions);
-  if (fp.humans === 0) return <p className="text-[26px]">No human runs yet.</p>;
+  if (fp.humans === 0) return <p className="text-[26px] max-sm:text-[18px]">No human runs yet.</p>;
   return <FalsePositivesLine fp={fp} />;
 }
 
 function FalsePositivesLine({ fp }: { fp: ReturnType<typeof humanFalsePositives> }) {
   return (
     <p className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-      <span className="text-[36px] leading-none font-extrabold tabular-nums">
+      <span className="text-[36px] leading-none font-extrabold tabular-nums max-sm:text-[28px]">
         {fp.flagged} of {fp.humans}
       </span>
-      <span className="text-[21px] leading-snug">
+      <span className="text-[21px] leading-snug max-sm:text-[16px]">
         {fp.humans === 1 ? "person" : "people"} didn&apos;t pass straight away
         <span className="font-extrabold tabular-nums"> ({formatPercent(fp.share)})</span>: a second check, never a block.
       </span>
@@ -331,22 +339,22 @@ function useFixedBoxHeight() {
   return { ref, boxPx };
 }
 
-function Leaderboard({ entries, loaded }: { entries: LeaderboardEntry[]; loaded: boolean }) {
+function Leaderboard({ entries, loaded }: { entries: (LeaderboardEntry & { actor: Actor })[]; loaded: boolean }) {
   const { ref, boxPx } = useFixedBoxHeight();
   return (
     <div ref={ref} className="h-full">
     {loaded && entries.length === 0 ? (
-      <p className="text-[26px]">Nobody on the board yet.</p>
+      <p className="text-[26px] max-sm:text-[18px]">Nobody on the board yet.</p>
     ) : (
     <ol className="border-t-2 border-graphite">
       {entries.slice(0, rowsThatFit(entries.length, boxPx, LEADER_ROW_PX, LEADERBOARD_CAP)).map((e, i) => (
-        <li key={`${i}-${e.nickname}`} className="grid h-14 grid-cols-[2.5rem_1fr_auto_4.5rem] items-center gap-3 border-b border-rule">
+        <li key={`${i}-${e.nickname}`} className="grid h-14 grid-cols-[2.5rem_1fr_auto_4.5rem] items-center gap-3 border-b border-rule max-sm:h-auto max-sm:py-2">
           <span className="on-graphite grid size-10 place-items-center rounded-md bg-graphite text-[21px] font-extrabold text-sign tabular-nums">
             {i + 1}
           </span>
-          <span className="truncate text-[21px] font-semibold">{e.nickname}</span>
+          <span className="truncate text-[21px] font-semibold max-sm:text-[17px]">{e.nickname}</span>
           <ActorBadge actor={e.actor} />
-          <span className="text-right text-[26px] font-extrabold tabular-nums">{formatPercent(e.humanness)}</span>
+          <span className="text-right text-[26px] font-extrabold tabular-nums max-sm:text-[21px]">{formatPercent(e.humanness)}</span>
         </li>
       ))}
     </ol>
@@ -355,8 +363,7 @@ function Leaderboard({ entries, loaded }: { entries: LeaderboardEntry[]; loaded:
   );
 }
 
-function ActorBadge({ actor }: { actor: Actor | null }) {
-  if (!actor) return <span />;
+function ActorBadge({ actor }: { actor: Actor }) {
   const human = actor === "human";
   return (
     <span

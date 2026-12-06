@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { Actor, Decision, StageSession } from "@/lib/api/types";
+import type { Actor, Decision, LeaderboardEntry, StageSession } from "@/lib/api/types";
 import {
   attackMatrix,
   cellState,
   formatPercent,
   humanFalsePositives,
+  labelledEntries,
   latestPerActor,
   rowsThatFit,
 } from "./aggregate";
@@ -104,6 +105,20 @@ describe("latestPerActor", () => {
 
   it("returns nothing for an empty list", () => {
     expect(latestPerActor([])).toEqual([]);
+  });
+});
+
+describe("labelledEntries", () => {
+  it("keeps only rows with a known actor, in the server's order, like GET /stage", () => {
+    const entries = [
+      { nickname: "a", humanness: 0.95, actor: "human" },
+      { nickname: "rehearsal", humanness: 0.95, actor: null },
+      { nickname: "b", humanness: 0.6, actor: "smart_bot" },
+      { nickname: "odd", humanness: 0.5, actor: "someone_else" as Actor },
+      { nickname: "c", humanness: 0.4, actor: "human" },
+    ] satisfies LeaderboardEntry[];
+    expect(labelledEntries(entries).map((e) => e.nickname)).toEqual(["a", "b", "c"]);
+    expect(labelledEntries([])).toEqual([]);
   });
 });
 
