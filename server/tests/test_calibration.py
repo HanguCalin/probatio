@@ -35,7 +35,7 @@ def test_weights_id_changes_with_the_numbers_not_the_help_text():
     (lambda d: d["tests"]["pursuit"].pop("lag_ms"), "lag_ms"),                             # missing feature
     (lambda d: d["tests"]["pursuit"].update(lag=d["tests"]["pursuit"]["lag_ms"]), "lag"),  # unknown feature
     (lambda d: d["passive"].pop("env"), "passive"),
-    (lambda d: d["tests"]["pursuit"]["lag_ms"].update(hi=50), "lo < hi"),
+    (lambda d: d["tests"]["pursuit"]["lag_ms"].update(hi=d["tests"]["pursuit"]["lag_ms"]["lo"] - 1), "lo < hi"),
     (lambda d: d["tests"]["pursuit"]["lag_ms"].update(good=-0.8), "good must be"),
     (lambda d: d["tests"]["pursuit"]["lag_ms"].update(bad=True), "bad"),                  # bool is not a number
     (lambda d: d["tests"]["pursuit"]["lag_ms"].update(bad=float("nan")), "bad"),

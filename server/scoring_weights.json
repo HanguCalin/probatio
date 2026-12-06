@@ -2,14 +2,14 @@
   "_help": "Scoring numbers (docs/PROJECT_PLAN.md §6). Edit, then check with: python calibrate.py report --weights scoring_weights.json. Rule kinds: range (human if lo <= value <= hi), min (human if value >= lo), max (human if value <= lo), bad_if_true / good_if_true (JSON booleans). 'good' is added when the value looks human (>= 0), 'bad' when it doesn't (<= 0). The server reads this file at startup. Caps (±2 per signal and family, +3 client total, +1 returning prior) are design rules and stay in scoring.py.",
   "tests": {
     "pursuit": {
-      "lag_ms":      { "kind": "range", "lo": 100, "hi": 500, "good": 0.6, "bad": -1.0 },
+      "lag_ms":      { "kind": "range", "lo": -200, "hi": 500, "good": 0.6, "bad": -1.0 },
       "overshoot":   { "kind": "min", "lo": 0.05, "good": 0.4, "bad": -0.6 },
       "corrections": { "kind": "min", "lo": 3, "good": 0.0, "bad": 0.0 },
       "err_var":     { "kind": "min", "lo": 0.15, "good": 0.6, "bad": -1.2 }
     },
     "mirror_hand": {
-      "learning_rate": { "kind": "range", "lo": 0.05, "hi": 0.95, "good": 0.8, "bad": -0.8 },
-      "aftereffect":   { "kind": "min", "lo": 0.05, "good": 1.0, "bad": -0.8 }
+      "learning_rate": { "kind": "range", "lo": 0.05, "hi": 0.95, "good": 0.0, "bad": 0.0 },
+      "aftereffect":   { "kind": "min", "lo": 0.05, "good": 0.8, "bad": 0.0 }
     },
     "light_move": {
       "color_corr":       { "kind": "min", "lo": 0.5, "good": 0.8, "bad": -0.8 },
