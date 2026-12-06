@@ -21,10 +21,10 @@
 
 | Feature | Humans | Current rule | Result |
 | --- | --- | --- | --- |
-| `learning_rate` | Calin 0.18–0.69, once −0.15; Matei 1.5 | range 0.05–0.95 | Calin −0.8 once; Matei −0.8 |
+| `learning_rate` | Calin 0.18–0.69, once −0.15; Matei none (see below) | range 0.05–0.95 | Calin −0.8 once; Matei: test counted as skipped |
 | `aftereffect` | Calin 0.075–0.71; Matei 0.031 | min 0.05 | Matei −0.8 |
 
-Matei's single session scores −1.6, the bot profile. His `learning_rate` of 1.5 is the module's clamp ceiling, not a measurement: his late error is −1.05, so he over-corrected by a full rotation angle. That points to a strategy or sign problem (or a scaling bug: his screen has devicePixelRatio 1.5) rather than a personal style. His next 4 sessions decide it.
+Matei's session first scored −1.6, the bot profile, with `learning_rate` at the module's 1.5 clamp. It was not a scaling problem (devicePixelRatio only changes speed): he reversed along the loop several times during the rotation, and in the late window 57% of his samples moved against the path. Since the fix in `mirrorHand.js` (direction of travel taken locally; a late or washout window that is mostly against the path gives no value), that session gives no `learning_rate`, so the test counts as skipped (fallback floor) instead of bot. His next 4 sessions show whether this was a one-off.
 
 ## Passive
 
