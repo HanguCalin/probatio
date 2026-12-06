@@ -114,16 +114,14 @@ Everyone works in parallel. The only shared dependency is `contracts/`, drafted 
 
 Tudor's blind review of a production build scored the client 5.3/10. These are the fixes that a judge will actually see. Skipped for now: SEO and meta tags, robots/sitemap, page transitions, button hover, `/stage` on phones, the dashes in empty `/stage` cells, the skip link.
 
-**Hand-off (AGENTS.md §3):** `client/` is Calin's; for these tasks only, Calin hands the files listed under each person to them. Calin's open branch `calin/bank-join` changes `PlayFlow.tsx`, so nobody else edits that file before it is merged. Every task: tests pass (`cd client && npm test && npx tsc --noEmit && npm run lint`), then the review loop (§11), then a PR.
+**Hand-off (AGENTS.md §3):** `client/` is Calin's; for these tasks only, Calin hands the files listed under each person to them. `calin/bank-join` is merged (#41), so `PlayFlow.tsx` is free. Matei and Calin have no file in common, so their tasks run in parallel and merge in any order. Every task: tests pass (`cd client && npm test && npx tsc --noEmit && npm run lint`), then the review loop (§11), then a PR.
 
-### Matei (~1.5–2 h)
+### Matei (~45 min–1 h)
 
-Files: `client/app/page.tsx`, `client/app/not-found.tsx` (new), `client/components/stage/StageView.tsx` (and its tests), the header of `client/components/bank/BankScene.tsx`.
+Files: `client/components/stage/StageView.tsx` (and its tests). Nothing else in `client/`.
 
-- [ ] **Home page** (`app/page.tsx`): today it is 4 plain links. Use the `/play` style (`client/DESIGN.md`): the yellow band with a large title, one sentence on what Probatio is (`client/PRODUCT.md`), and Play, Stage and Bank as large rows, at least 44 px tall
-- [ ] **404 page** (`app/not-found.tsx`): same style, one line of copy, a link back to `/`
 - [ ] **`/stage` layout jump** (CLS 0.375 today): reserve a minimum height for the live panels (Latest runs, Attack matrix, Leaderboard, Human false positives) so nothing moves when the data arrives. It shows on the projector. Measure CLS before and after (Lighthouse or Chrome DevTools)
-- [ ] **Way back to `/`**: the header logo on `/stage` and the bank logo on `/bank` link to `/`
+- [ ] **Way back to `/`** from `/stage`: the header logo links to `/` (a plain `next/link`, no new shared component)
 
 ### Tudor (~1 h)
 
@@ -133,10 +131,13 @@ Files: `client/components/traps/TrapLayer.tsx` (and its tests); the `<TrapLayer>
 - [ ] **Faint traps look like grey smudges** (desktop y≈575, phone y≈1000–1120): move the `faint_pixels` copies to where fine print normally sits (the bottom of the page, aligned to the layout), so they read as page text rather than a stain. Keep them visible-but-faint: that is the screenshot channel, so don't hide them (`hidden_dom` already covers the code channel). X-ray mode must still show them
 - [ ] **Re-run the blind review** once all UI polish PRs are merged, and post the new score
 
-### Calin (~20 min)
+### Calin (~1–1.5 h)
 
-Files: `client/components/play/PlayFlow.tsx` (on `calin/bank-join` or right after it).
+Files: `client/components/play/PlayFlow.tsx`, `client/app/page.tsx`, `client/app/not-found.tsx` (new), the header of `client/components/bank/BankScene.tsx`. Tudor's `<TrapLayer>` mount line sits in `PlayFlow.tsx` and `BankScene.tsx`: leave that line alone so both PRs merge cleanly.
 
+- [ ] **Home page** (`app/page.tsx`, moved from Matei): today it is 4 plain links. Use the `/play` style (`client/DESIGN.md`): the yellow band with a large title, one sentence on what Probatio is (`client/PRODUCT.md`), and Play, Stage and Bank as large rows, at least 44 px tall
+- [ ] **404 page** (`app/not-found.tsx`, moved from Matei): same style, one line of copy, a link back to `/`
+- [ ] **Way back to `/`** from `/bank` (moved from Matei): the bank logo in the `BankScene.tsx` header links to `/`
 - [ ] **`/play` on phones:** the sticky action bar covers the permissions row. Add bottom padding equal to the bar's height (or scroll padding) so the last row clears it
 - [ ] **Way back to `/`** from `/play`: the "Probatio" logo links to `/` on the intro and result screens only; during a test it stays plain text, so a stray tap can't end someone's run
 
