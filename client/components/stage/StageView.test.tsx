@@ -113,4 +113,45 @@ describe("StageView", () => {
       expect(screen.getAllByText(/^Player-\d$/).map((e) => e.textContent)).toEqual(["Player-1", "Player-2", "Player-3"]);
     });
   });
+  describe("projector layout", () => {
+    const run = (actor: string, nickname: string) => ({
+      nickname, actor, humanness: 0.5, decision: "step_up", families: { motor: 1, physical: -1, behaviour: 0, env: 0, trap: 0 },
+    });
+
+    it("links the logo to the home page", async () => {
+      api.getStage.mockResolvedValue({ sessions: [] });
+      api.getLeaderboard.mockResolvedValue([]);
+      render(<StageView />);
+      await flush();
+      expect(screen.getByRole("link", { name: "Probatio" }).getAttribute("href")).toBe("/");
+    });
+
+    it("reserves the Latest runs and Attack matrix space from the first paint, hidden from assistive tech", () => {
+      api.getStage.mockReturnValue(new Promise(() => {}));        // the data never arrives: the first paint
+      api.getLeaderboard.mockReturnValue(new Promise(() => {}));
+      const { container } = render(<StageView />);
+      const sizers = container.querySelectorAll("[aria-hidden=\"true\"].invisible");
+      expect(sizers).toHaveLength(3);
+      expect(sizers[0].querySelectorAll("li svg")).toHaveLength(4); // a card per actor, laid out like the real ones
+      expect(sizers[1].querySelectorAll("tbody tr")).toHaveLength(3); // every bot row, at its tallest
+      expect(sizers[2].textContent).toMatch(/10 of 10/);            // the filled false-positives line
+      expect(screen.queryAllByRole("img", { name: /^Latest/ })).toHaveLength(0);
+      expect(screen.getAllByRole("table")).toHaveLength(1);         // only the real matrix is exposed
+      expect(screen.getByText("Loading…")).toBeTruthy();
+      expect(screen.queryByText("No human runs yet.")).toBeNull();  // no claim before the data arrives
+      // An empty matrix cell keeps its second line with a no-break space (a plain space has no height).
+      const realTable = screen.getByRole("table");
+      const emptyCell = realTable.querySelector("tbody td span");
+      expect(emptyCell?.lastElementChild?.textContent).toBe("\u00A0");
+    });
+
+    it("exposes only the real runs once the data arrives", async () => {
+      api.getStage.mockResolvedValue({ sessions: [run("human", "Ana"), run("smart_bot", "Bot-1")] });
+      api.getLeaderboard.mockResolvedValue([]);
+      render(<StageView />);
+      await flush();
+      expect(screen.getAllByRole("img", { name: /^Latest/ })).toHaveLength(2);
+      expect(screen.getAllByRole("table")).toHaveLength(1);
+    });
+  });
 });
